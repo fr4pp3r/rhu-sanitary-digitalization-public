@@ -129,11 +129,12 @@ async function doSearch(ref) {
 }
 
 const STATUS_CONFIG = {
-  pending:        { label: 'Pending',        class: 'badge-pending',  icon: '⏳', timelineClass: 'active' },
-  for_payment:    { label: 'For Payment',    class: 'badge-payment',  icon: '💳', timelineClass: 'active' },
-  approved:       { label: 'Approved',       class: 'badge-approved', icon: '✅', timelineClass: 'done'   },
-  rejected:       { label: 'Rejected',       class: 'badge-rejected', icon: '❌', timelineClass: 'done'   },
-  needs_revision: { label: 'Needs Revision', class: 'badge-revision', icon: '📝', timelineClass: 'active' },
+  pending:          { label: 'Pending',          class: 'badge-pending',  icon: '⏳', timelineClass: 'active' },
+  for_payment:      { label: 'For Payment',      class: 'badge-payment',  icon: '💳', timelineClass: 'active' },
+  seminar_scheduled: { label: 'Seminar Scheduled', class: 'badge-warning',  icon: '📅', timelineClass: 'active' },
+  approved:         { label: 'Approved',         class: 'badge-approved', icon: '✅', timelineClass: 'done'   },
+  rejected:         { label: 'Rejected',         class: 'badge-rejected', icon: '❌', timelineClass: 'done'   },
+  needs_revision:   { label: 'Needs Revision',   class: 'badge-revision', icon: '📝', timelineClass: 'active' },
 };
 
 function getDetailValue(app, fieldName) {
@@ -219,18 +220,25 @@ function renderResult(app) {
     feedbackHtml += `</div>`;
   }
 
+  const seminarNotice = app.seminar_details || (Array.isArray(app.seminars) && app.seminars[0]) || null;
+  const seminarDateText = seminarNotice && seminarNotice.scheduled_at
+    ? new Date(seminarNotice.scheduled_at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })
+    : null;
+  const seminarLocation = seminarNotice && seminarNotice.location ? ` at ${seminarNotice.location}` : '';
+
   // Timeline (simplified 4-step)
   const steps = [
     { label: 'Submitted',    desc: formatDateTime(app.created_at), done: true },
-    { label: 'Under Review', desc: 'Application is being reviewed by the health officer.', done: ['for_payment','approved','rejected','needs_revision'].includes(app.status) },
-    { label: app.status === 'for_payment' ? 'For Payment' : (app.status === 'needs_revision' ? 'Needs Revision' : (app.status === 'rejected' ? 'Rejected' : 'Approved')),
+    { label: 'Under Review', desc: 'Application is being reviewed by the health officer.', done: ['for_payment','seminar_scheduled','approved','rejected','needs_revision'].includes(app.status) },
+    { label: app.status === 'for_payment' ? 'For Payment' : (app.status === 'seminar_scheduled' ? 'Seminar Scheduled' : (app.status === 'needs_revision' ? 'Needs Revision' : (app.status === 'rejected' ? 'Rejected' : 'Approved'))),
       desc:  app.status === 'approved'  ? 'Your application has been approved.' :
              app.status === 'for_payment' ? 'Your application has been verified. Please proceed with payment.' :
+             app.status === 'seminar_scheduled' ? `You have been scheduled for a seminar${seminarLocation}. Please attend on ${seminarDateText || 'your scheduled date'}.` :
              app.status === 'rejected'  ? 'Your application was not approved. Please contact NARRA MUNICIPAL HEALTH OFFICE for details.' :
              app.status === 'needs_revision' ? 'Please provide additional information or revised documents.' :
              'Awaiting decision.',
-      done: ['for_payment','approved','rejected','needs_revision'].includes(app.status),
-      active: app.status === 'for_payment' || app.status === 'needs_revision' },
+      done: ['for_payment','seminar_scheduled','approved','rejected','needs_revision'].includes(app.status),
+      active: app.status === 'for_payment' || app.status === 'seminar_scheduled' || app.status === 'needs_revision' },
     { label: 'Release',      desc: 'Permit released / ready for pickup.', done: app.status === 'approved' },
   ];
 
@@ -242,6 +250,52 @@ function renderResult(app) {
         <span>${escapeHtml(s.desc)}</span>
       </div>
     </div>`).join('');
+
+  if (app.status === 'seminar_scheduled' && seminarNotice) {
+    const seminarSummary = `
+      <div class="card" style="margin-bottom:1rem;border:1px solid var(--gray-200);">
+        <div class="card-body">
+          <div style="display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap;align-items:flex-start;">
+            <div>
+              <div style="font-size:.82rem;color:var(--gray-500);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.2rem;">Seminar Attendance</div>
+              <div style="font-size:1.15rem;font-weight:800;color:var(--primary);">${escapeHtml((seminarNotice.seminar_type || 'Scheduled Seminar').replace(/_/g, ' '))}</div>
+            </div>
+            <span class="badge badge-warning">📅 Scheduled</span>
+          </div>
+          <p style="margin:1rem 0 .35rem;color:var(--gray-700);">
+            Please attend the seminar on <strong>${escapeHtml(seminarDateText || 'your scheduled date')}</strong>${escapeHtml(seminarLocation)}.
+          </p>
+          ${seminarNotice.notes ? `<p style="margin:0;color:var(--gray-600);font-size:.9rem;">${escapeHtml(seminarNotice.notes)}</p>` : ''}
+        </div>
+      </div>`;
+    resultDiv.innerHTML = `
+      <hr style="margin:1.25rem 0;border-color:var(--gray-200);" />
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.75rem;margin-bottom:1rem;">
+        <div>
+          <div style="font-size:.82rem;color:var(--gray-500);margin-bottom:.2rem;">Reference Number</div>
+          <div style="font-size:1.3rem;font-weight:800;letter-spacing:.08em;color:var(--primary);">${escapeHtml(app.reference_number)}</div>
+        </div>
+        <span class="badge ${cfg.class}" style="font-size:.95rem;padding:.4rem 1rem;">${cfg.icon} ${cfg.label}</span>
+      </div>
+      ${seminarSummary}
+      <div class="table-wrap" style="margin-bottom:1rem;">
+        <table>
+          <tbody>
+            <tr><td style="color:var(--gray-600);font-size:.88rem;">Applicant Name</td><td>${escapeHtml(app.applicant_name)}</td></tr>
+            <tr><td style="color:var(--gray-600);font-size:.88rem;">Application Type</td><td>${escapeHtml(applicationTypeName)}</td></tr>
+            <tr><td style="color:var(--gray-600);font-size:.88rem;">Service Fee</td><td>${escapeHtml(feeText)}</td></tr>
+            <tr><td style="color:var(--gray-600);font-size:.88rem;">Date Submitted</td><td>${formatDateTime(app.created_at)}</td></tr>
+            ${detailRows}
+          </tbody>
+        </table>
+      </div>
+      <h4 style="font-size:.92rem;font-weight:700;margin-bottom:.75rem;color:var(--primary);">📍 Application Progress</h4>
+      <div class="status-timeline">${timelineHtml}</div>
+      ${feedbackHtml}
+    `;
+    resultDiv.classList.remove('hidden');
+    return;
+  }
 
   let serviceProcessHtml = '';
   if (appType) {

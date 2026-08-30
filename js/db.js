@@ -13,6 +13,8 @@ import { generateReferenceNumber, saveLocal, loadLocal } from './utils.js';
 
 // ─── Demo / offline store ─────────────────────────────────────────────────────
 const STORE_KEY = 'rhu_applications';
+const SEMINARS_KEY = 'rhu_seminars';
+const SEMINAR_ATTENDEES_KEY = 'rhu_seminar_attendees';
 const API_BASE = '/api';
 const ALLOWED_UPLOAD_MIME_TYPES = new Set([
   'application/pdf',
@@ -28,6 +30,10 @@ const IMAGE_JPEG_QUALITY = 0.78;
 
 function _loadStore() { return loadLocal(STORE_KEY, []); }
 function _saveStore(rows) { saveLocal(STORE_KEY, rows); }
+function _loadSeminars() { return loadLocal(SEMINARS_KEY, []); }
+function _saveSeminars(rows) { saveLocal(SEMINARS_KEY, rows); }
+function _loadSeminarAttendees() { return loadLocal(SEMINAR_ATTENDEES_KEY, []); }
+function _saveSeminarAttendees(rows) { saveLocal(SEMINAR_ATTENDEES_KEY, rows); }
 
 // Logs store key for offline mode
 const LOGS_KEY = 'rhu_logs';
@@ -135,6 +141,8 @@ function normalizeApplicationRecord(record) {
     : Array.isArray(record.files)
       ? record.files
       : [];
+  const seminarRows = Array.isArray(record.seminars) ? record.seminars : [];
+  const seminarDetails = record.seminar_details || record.seminar || seminarRows[0] || null;
   return {
     ...record,
     fee_amount: record.fee_amount === null || record.fee_amount === undefined
@@ -144,6 +152,9 @@ function normalizeApplicationRecord(record) {
     uploaded_files: uploaded,
     files: uploaded,
     feedback: Array.isArray(record.feedback) ? record.feedback : [],
+    seminars: seminarRows,
+    seminar_details: seminarDetails,
+    seminar: seminarDetails,
   };
 }
 
@@ -428,7 +439,7 @@ async function fetchByReferenceNumber(referenceNumber) {
   if (sb) {
     const { data, error } = await sb
       .from('applications')
-      .select('*, application_details(*), uploaded_files(*), feedback(*)')
+      .select('*, application_details(*), uploaded_files(*), feedback(*), seminars(*)')
       .eq('reference_number', referenceNumber.trim().toUpperCase())
       .single();
     return { data: normalizeApplicationRecord(data), error };
@@ -452,7 +463,7 @@ async function fetchApplicationById(id) {
   if (sb) {
     const { data, error } = await sb
       .from('applications')
-      .select('*, application_details(*), uploaded_files(*), feedback(*)')
+      .select('*, application_details(*), uploaded_files(*), feedback(*), seminars(*)')
       .eq('id', id)
       .single();
     return { data: normalizeApplicationRecord(data), error };
@@ -467,13 +478,354 @@ async function fetchApplicationById(id) {
 }
 
 /**
+ * Fetch seminar schedule records for an application.
+ * @param {string} applicationId
+ */
+async function fetchApplicationSeminars(applicationId) {
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb
+      .from('seminars')
+      .select('*')
+      .eq('application_id', applicationId)
+      .order('scheduled_at', { ascending: true });
+    return { data: data || [], error };
+  }
+
+  const rows = _loadSeminars().filter(row => row.application_id === applicationId);
+  return { data: rows, error: null };
+}
+
+/**
+ * Schedule a seminar for an applicant and add the applicant as an attendee.
+ * @param {string} applicationId
+ * @param {{ seminar_type: string, scheduled_at: string, location?: string, notes?: string }} payload
+ */
+async function scheduleSeminar(applicationId, payload = {}) {
+  const { seminar_type, scheduled_at, location = '', notes = '' } = payload;
+  const appRec = await fetchApplicationById(applicationId);
+  const applicantName = appRec?.data?.applicant_name || 'Applicant';
+  const referenceNumber = appRec?.data?.reference_number || null;
+
+  if (!seminar_type || !scheduled_at) {
+    return { data: null, error: { message: 'Seminar type and date are required.' } };
+  }
+
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data: seminar, error: seminarErr } = await sb
+      .from('seminars')
+      .insert({
+        application_id: applicationId,
+        seminar_type,
+        scheduled_at,
+        location,
+        notes,
+      })
+      .select()
+      .single();
+
+    if (seminarErr) return { data: null, error: seminarErr };
+
+    const { error: attendeeErr } = await sb
+      .from('seminar_attendees')
+      .insert({
+        seminar_id: seminar.id,
+        application_id: applicationId,
+        applicant_name: applicantName,
+        reference_number: referenceNumber,
+        status: 'scheduled',
+      });
+
+    if (attendeeErr) {
+      console.warn('Could not add seminar attendee record:', attendeeErr.message);
+    }
+
+    await sb.from('applications').update({ status: 'seminar_scheduled' }).eq('id', applicationId);
+    await logAdminAction('Scheduled seminar', {
+      applicationId,
+      reference_number: referenceNumber,
+      seminar_type,
+      scheduled_at,
+      location,
+      notes,
+    });
+    return { data: seminar, error: null };
+  }
+
+  const seminarRecord = {
+    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    application_id: applicationId,
+    seminar_type,
+    scheduled_at,
+    location,
+    notes,
+    created_at: new Date().toISOString(),
+  };
+
+  const seminars = _loadSeminars();
+  seminars.push(seminarRecord);
+  _saveSeminars(seminars);
+
+  const attendees = _loadSeminarAttendees();
+  attendees.push({
+    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    seminar_id: seminarRecord.id,
+    application_id: applicationId,
+    applicant_name: applicantName,
+    reference_number: referenceNumber,
+    status: 'scheduled',
+    created_at: new Date().toISOString(),
+  });
+  _saveSeminarAttendees(attendees);
+
+  const rows = _loadStore();
+  const appRow = rows.find(r => r.id === applicationId);
+  if (appRow) {
+    appRow.status = 'seminar_scheduled';
+    appRow.seminar_details = { ...seminarRecord };
+    _saveStore(rows);
+  }
+
+  await logAdminAction('Scheduled seminar', {
+    applicationId,
+    reference_number: referenceNumber,
+    seminar_type,
+    scheduled_at,
+    location,
+    notes,
+  });
+  return { data: seminarRecord, error: null };
+}
+
+async function createSeminar(payload = {}) {
+  const { application_id = null, seminar_type, scheduled_at, location = '', notes = '', title = '' } = payload;
+
+  if (!seminar_type || !scheduled_at) {
+    return { data: null, error: { message: 'Seminar type and date are required.' } };
+  }
+
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data: seminar, error: seminarErr } = await sb
+      .from('seminars')
+      .insert({
+        application_id,
+        seminar_type,
+        scheduled_at,
+        location,
+        notes,
+      })
+      .select()
+      .single();
+
+    if (seminarErr) return { data: null, error: seminarErr };
+
+    if (application_id) {
+      await sb.from('applications').update({ status: 'seminar_scheduled' }).eq('id', application_id);
+    }
+
+    await logAdminAction('Created seminar', {
+      seminar_type,
+      scheduled_at,
+      location,
+      notes,
+      title,
+      application_id,
+    });
+
+    return { data: seminar, error: null };
+  }
+
+  const seminarRecord = {
+    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    application_id,
+    seminar_type,
+    scheduled_at,
+    location,
+    notes,
+    status: 'scheduled',
+    created_at: new Date().toISOString(),
+  };
+
+  const seminars = _loadSeminars();
+  seminars.push(seminarRecord);
+  _saveSeminars(seminars);
+
+  if (application_id) {
+    const rows = _loadStore();
+    const appRow = rows.find(r => r.id === application_id);
+    if (appRow) {
+      appRow.status = 'seminar_scheduled';
+      appRow.seminar_details = { ...seminarRecord };
+      _saveStore(rows);
+    }
+  }
+
+  await logAdminAction('Created seminar', {
+    seminar_type,
+    scheduled_at,
+    location,
+    notes,
+    title,
+    application_id,
+  });
+
+  return { data: seminarRecord, error: null };
+}
+
+async function fetchSeminars({ search = '', page = 1, perPage = 15 } = {}) {
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    let query = sb
+      .from('seminars')
+      .select('*')
+      .order('scheduled_at', { ascending: false })
+      .range((page - 1) * perPage, page * perPage - 1);
+
+    if (search) query = query.or(`seminar_type.ilike.%${search}%,location.ilike.%${search}%`);
+
+    const { data, error } = await query;
+    return { data: data || [], error };
+  }
+
+  let rows = _loadSeminars();
+  if (search) {
+    const q = search.toLowerCase();
+    rows = rows.filter(row =>
+      (row.seminar_type || '').toLowerCase().includes(q) ||
+      (row.location || '').toLowerCase().includes(q)
+    );
+  }
+
+  const start = (page - 1) * perPage;
+  return { data: rows.slice(start, start + perPage), error: null };
+}
+
+async function fetchSeminarById(id) {
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb.from('seminars').select('*').eq('id', id).single();
+    return { data, error };
+  }
+
+  const rows = _loadSeminars();
+  const row = rows.find(item => item.id === id);
+  return { data: row || null, error: row ? null : { message: 'Seminar not found.' } };
+}
+
+async function fetchSeminarAttendees(seminarId) {
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb
+      .from('seminar_attendees')
+      .select('*')
+      .eq('seminar_id', seminarId)
+      .order('created_at', { ascending: true });
+
+    return { data: data || [], error };
+  }
+
+  const rows = _loadSeminarAttendees().filter(row => row.seminar_id === seminarId);
+  return { data: rows, error: null };
+}
+
+async function addSeminarAttendee(seminarId, applicationId, attendee = {}) {
+  const { applicant_name, reference_number } = attendee;
+  if (!seminarId || !applicationId) {
+    return { data: null, error: { message: 'Seminar and applicant are required.' } };
+  }
+
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const payload = {
+      seminar_id: seminarId,
+      application_id: applicationId,
+      applicant_name: applicant_name || 'Applicant',
+      reference_number: reference_number || null,
+      status: 'pending',
+    };
+
+    const { data, error } = await sb.from('seminar_attendees').insert(payload).select().single();
+    if (error) return { data: null, error };
+
+    const { error: statusErr } = await sb
+      .from('applications')
+      .update({ status: 'seminar_scheduled' })
+      .eq('id', applicationId);
+
+    if (statusErr) return { data: null, error: statusErr };
+
+    await logAdminAction('Added seminar attendee', { seminarId, applicationId, reference_number, applicant_name: payload.applicant_name });
+    return { data, error: null };
+  }
+
+  const attendees = _loadSeminarAttendees();
+  const row = {
+    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    seminar_id: seminarId,
+    application_id: applicationId,
+    applicant_name: applicant_name || 'Applicant',
+    reference_number: reference_number || null,
+    status: 'pending',
+    attendance_status: 'pending',
+    created_at: new Date().toISOString(),
+  };
+
+  attendees.push(row);
+  _saveSeminarAttendees(attendees);
+
+  const rows = _loadStore();
+  const appRow = rows.find(r => r.id === applicationId);
+  if (appRow) {
+    appRow.status = 'seminar_scheduled';
+    _saveStore(rows);
+  }
+
+  await logAdminAction('Added seminar attendee', { seminarId, applicationId, reference_number, applicant_name: row.applicant_name });
+  return { data: row, error: null };
+}
+
+async function updateSeminarAttendeeStatus(attendeeId, attendanceStatus) {
+  const normalized = attendanceStatus || 'pending';
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb
+      .from('seminar_attendees')
+      .update({ status: normalized })
+      .eq('id', attendeeId)
+      .select()
+      .single();
+
+    if (error) return { data: null, error };
+    return { data, error: null };
+  }
+
+  const attendees = _loadSeminarAttendees();
+  const idx = attendees.findIndex(row => row.id === attendeeId);
+  if (idx === -1) return { data: null, error: { message: 'Attendee not found.' } };
+
+  attendees[idx].status = normalized;
+  attendees[idx].attendance_status = normalized;
+  _saveSeminarAttendees(attendees);
+
+  return { data: attendees[idx], error: null };
+}
+
+/**
  * Update the status of an application (admin use).
  * @param {string} id
- * @param {'pending'|'for_payment'|'approved'|'rejected'|'needs_revision'} status
+ * @param {'pending'|'for_payment'|'seminar_scheduled'|'approved'|'rejected'|'needs_revision'} status
  */
 async function updateApplicationStatus(id, status) {
-  // Log admin status change after successful update
-
   const sb = getSupabaseClient();
 
   if (sb) {
@@ -483,15 +835,12 @@ async function updateApplicationStatus(id, status) {
       .eq('id', id)
       .select()
       .single();
-    // Log admin status change
-    // Retrieve reference number for logging
-  const { data: appRec } = await fetchApplicationById(id);
-  const refNum = appRec?.reference_number || null;
-  await logAdminAction(`Updated application status to ${status}`, { reference_number: refNum, newStatus: status });
+    const { data: appRec } = await fetchApplicationById(id);
+    const refNum = appRec?.reference_number || null;
+    await logAdminAction(`Updated application status to ${status}`, { reference_number: refNum, newStatus: status });
     return { data, error };
   }
 
-  // Demo path
   const rows = _loadStore();
   const idx  = rows.findIndex(r => r.id === id);
   if (idx === -1) return { data: null, error: { message: 'Not found.' } };
@@ -805,34 +1154,36 @@ async function fetchStats() {
   const sb = getSupabaseClient();
 
   if (sb) {
-    const [total, pending, for_payment, approved, rejected, needs_revision] = await Promise.all([
+    const [total, pending, for_payment, seminar_scheduled, approved, rejected, needs_revision] = await Promise.all([
       sb.from('applications').select('id', { count: 'exact', head: true }),
       sb.from('applications').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
       sb.from('applications').select('id', { count: 'exact', head: true }).eq('status', 'for_payment'),
+      sb.from('applications').select('id', { count: 'exact', head: true }).eq('status', 'seminar_scheduled'),
       sb.from('applications').select('id', { count: 'exact', head: true }).eq('status', 'approved'),
       sb.from('applications').select('id', { count: 'exact', head: true }).eq('status', 'rejected'),
       sb.from('applications').select('id', { count: 'exact', head: true }).eq('status', 'needs_revision'),
     ]);
     return {
-      total:          total.count     || 0,
-      pending:        pending.count   || 0,
-      for_payment:    for_payment.count || 0,
-      approved:       approved.count  || 0,
-      rejected:       rejected.count  || 0,
-      needs_revision: needs_revision.count || 0,
+      total:            total.count     || 0,
+      pending:          pending.count   || 0,
+      for_payment:      for_payment.count || 0,
+      seminar_scheduled: seminar_scheduled.count || 0,
+      approved:         approved.count  || 0,
+      rejected:         rejected.count  || 0,
+      needs_revision:   needs_revision.count || 0,
     };
   }
 
-  // Demo
   const rows = _loadStore();
   const count = s => rows.filter(r => r.status === s).length;
   return {
-    total:          rows.length,
-    pending:        count('pending'),
-      for_payment:    count('for_payment'),
-    approved:       count('approved'),
-    rejected:       count('rejected'),
-    needs_revision: count('needs_revision'),
+    total:            rows.length,
+    pending:          count('pending'),
+    for_payment:      count('for_payment'),
+    seminar_scheduled: count('seminar_scheduled'),
+    approved:         count('approved'),
+    rejected:         count('rejected'),
+    needs_revision:   count('needs_revision'),
   };
 }
 
@@ -841,6 +1192,14 @@ export { fetchLogs, logAdminAction, logPublicAction,
   fetchApplications,
   fetchByReferenceNumber,
   fetchApplicationById,
+  fetchApplicationSeminars,
+  fetchSeminars,
+  fetchSeminarById,
+  fetchSeminarAttendees,
+  scheduleSeminar,
+  createSeminar,
+  addSeminarAttendee,
+  updateSeminarAttendeeStatus,
   updateApplicationStatus,
   addFeedback,
   deleteApplicationFile,

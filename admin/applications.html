@@ -30,14 +30,18 @@
         <span class="nav-icon">📋</span>
         <span class="nav-label">Applications</span>
       </a>
+      <a href="seminars.html">
+        <span class="nav-icon">🎓</span>
+        <span class="nav-label">Seminars</span>
+      </a>
       <a href="services.html">
         <span class="nav-icon">🛠️</span>
         <span class="nav-label">Services</span>
       </a>
       <a href="logs.html">
-      <span class="nav-icon">📜</span>
-      <span class="nav-label">Logs</span>
-    </a>
+        <span class="nav-icon">📜</span>
+        <span class="nav-label">Logs</span>
+      </a>
     </nav>
     <div class="sidebar-footer">
       <button class="btn btn-outline btn-sm btn-block" id="btn-logout"
@@ -67,6 +71,7 @@
           <option value="all">All Statuses</option>
           <option value="pending">Pending</option>
           <option value="for_payment">For Payment</option>
+          <option value="seminar_scheduled">Seminar Scheduled</option>
           <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
           <option value="needs_revision">Needs Revision</option>
@@ -203,11 +208,12 @@ function makePageBtn(label, disabled) {
 
 function statusBadge(status) {
   const map = {
-    pending:        ['badge-pending',  '⏳ Pending'],
-    for_payment:    ['badge-payment',  '💳 For Payment'],
-    approved:       ['badge-approved', '✅ Approved'],
-    rejected:       ['badge-rejected', '❌ Rejected'],
-    needs_revision: ['badge-revision', '📝 Needs Revision'],
+    pending:          ['badge-pending',  '⏳ Pending'],
+    for_payment:      ['badge-payment',  '💳 For Payment'],
+    seminar_scheduled: ['badge-warning',  '📅 Seminar Scheduled'],
+    approved:         ['badge-approved', '✅ Approved'],
+    rejected:         ['badge-rejected', '❌ Rejected'],
+    needs_revision:   ['badge-revision', '📝 Needs Revision'],
   };
   const [cls, label] = map[status] || ['badge-pending', status];
   return `<span class="badge ${cls}">${label}</span>`;

@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Seminars – NARRA MUNICIPAL HEALTH OFFICE Admin</title>
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+<body>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<div class="admin-layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <img src="../assets/logo/Narra-MHO.png" alt="NARRA MHO" class="sidebar-logo" />
+      <div>
+        <div style="font-size:.9rem;">NARRA MHO Admin</div>
+        <div style="font-size:.72rem;opacity:.7;">Services Portal</div>
+      </div>
+    </div>
+    <nav class="sidebar-nav">
+      <a href="dashboard.html">
+        <span class="nav-icon">📊</span>
+        <span class="nav-label">Dashboard</span>
+      </a>
+      <a href="applications.html">
+        <span class="nav-icon">📋</span>
+        <span class="nav-label">Applications</span>
+      </a>
+      <a href="seminars.html" class="active">
+        <span class="nav-icon">🎓</span>
+        <span class="nav-label">Seminars</span>
+      </a>
+      <a href="services.html">
+        <span class="nav-icon">🛠️</span>
+        <span class="nav-label">Services</span>
+      </a>
+      <a href="logs.html">
+        <span class="nav-icon">📜</span>
+        <span class="nav-label">Logs</span>
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <button class="btn btn-outline btn-sm btn-block" id="btn-logout" style="color:#fff;border-color:rgba(255,255,255,.5);">Sign Out</button>
+    </div>
+  </aside>
+
+  <div class="admin-main">
+    <div class="admin-topbar">
+      <button id="sidebar-toggle" class="btn btn-outline btn-sm">☰</button>
+      <h1>Seminar Management</h1>
+      <span id="admin-email" style="font-size:.88rem; color:var(--gray-600);"></span>
+    </div>
+
+    <div class="admin-content" style="display:grid;grid-template-columns:360px 1fr;gap:1rem;align-items:start;">
+      <div class="card">
+        <div class="card-header">Create Seminar</div>
+        <div class="card-body">
+          <div class="form-group">
+            <label for="seminar-type">Seminar Type</label>
+            <select id="seminar-type" class="form-control">
+              <option value="food_handlers_training">Food Handlers Training Seminar</option>
+              <option value="hiv_seminar">HIV Seminar</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="seminar-date">Date & Time</label>
+            <input id="seminar-date" type="datetime-local" class="form-control" />
+          </div>
+          <div class="form-group">
+            <label for="seminar-location">Location</label>
+            <input id="seminar-location" type="text" class="form-control" placeholder="e.g. NARRA MHO Training Hall" />
+          </div>
+          <div class="form-group">
+            <label for="seminar-notes">Notes</label>
+            <textarea id="seminar-notes" class="form-control" rows="4" placeholder="Optional instructions"></textarea>
+          </div>
+          <button class="btn btn-primary btn-block" id="btn-create-seminar">Save Seminar</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Scheduled Seminars</span>
+          <span id="seminar-count" class="badge badge-pending">0</span>
+        </div>
+        <div class="card-body" style="padding:0;">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Seminar</th>
+                  <th>Date</th>
+                  <th>Location</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="seminar-table-body">
+                <tr><td colspan="4" style="text-align:center;color:var(--gray-500);padding:2rem;">Loading seminars…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:1rem;">
+      <div class="card-header">Seminar Attendance</div>
+      <div class="card-body">
+        <div id="seminar-selector-empty" style="display:none;color:var(--gray-500);padding:1rem 0;">Create or choose a seminar to manage attendee records.</div>
+
+        <div id="seminar-attendance-panel" style="display:none;">
+          <div style="display:flex;justify-content:space-between;gap:1rem;align-items:center;flex-wrap:wrap;margin-bottom:1rem;">
+            <div>
+              <div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--gray-500);">Selected Seminar</div>
+              <h3 id="seminar-selected-title" style="margin:.25rem 0 0;">—</h3>
+            </div>
+            <div id="attendance-summary" class="badge badge-warning">0 present • 0 absent • 0 pending</div>
+          </div>
+
+          <div class="search-filter-bar" style="padding:0 0 1rem; margin:0;">
+            <div style="flex:1;min-width:260px;">
+              <select id="application-picker" class="form-control">
+                <option value="">Select an application to add...</option>
+              </select>
+            </div>
+            <button class="btn btn-primary" id="btn-add-attendee">Add Applicant</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Applicant</th>
+                  <th>Reference</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="attendee-table-body">
+                <tr><td colspan="4" style="text-align:center;color:var(--gray-500);padding:2rem;">No attendees yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast-container" class="toast-container"></div>
+
+<script type="module">
+import { getSupabaseClient } from '../js/supabase.js';
+import { createSeminar, fetchSeminars, fetchSeminarAttendees, addSeminarAttendee, updateSeminarAttendeeStatus, fetchApplications } from '../js/db.js';
+import { escapeHtml, formatDateTime, showToast } from '../js/utils.js';
+import { canApplicationAttendSeminar, getAttendanceBadgeClass, summarizeAttendance } from '../js/seminars.js';
+
+let selectedSeminar = null;
+
+(async () => {
+  const sb = getSupabaseClient();
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { window.location.href = 'login.html'; return; }
+  document.getElementById('admin-email').textContent = session.user.email;
+  await loadSeminars();
+})();
+
+async function loadSeminars() {
+  const { data } = await fetchSeminars({ perPage: 50 });
+  const tbody = document.getElementById('seminar-table-body');
+  const countBadge = document.getElementById('seminar-count');
+
+  if (!data || data.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--gray-500);padding:2rem;">No seminars scheduled.</td></tr>';
+    countBadge.textContent = '0';
+    return;
+  }
+
+  countBadge.textContent = String(data.length);
+  tbody.innerHTML = data.map(seminar => `
+    <tr>
+      <td>${escapeHtml(seminar.seminar_type?.replace(/_/g, ' ') || 'Seminar')}</td>
+      <td style="white-space:nowrap;">${formatDateTime(seminar.scheduled_at)}</td>
+      <td>${escapeHtml(seminar.location || '—')}</td>
+      <td><button class="btn btn-sm btn-outline" data-seminar-id="${seminar.id}">Select</button></td>
+    </tr>
+  `).join('');
+
+  tbody.querySelectorAll('button[data-seminar-id]').forEach(button => {
+    button.addEventListener('click', async () => {
+      const seminarId = button.dataset.seminarId;
+      const { data: seminarList } = await fetchSeminars({ perPage: 50 });
+      const match = (seminarList || []).find(item => item.id === seminarId);
+      if (match) {
+        selectedSeminar = match;
+        renderAttendancePanel();
+      }
+    });
+  });
+}
+
+function renderAttendancePanel() {
+  const panel = document.getElementById('seminar-attendance-panel');
+  const empty = document.getElementById('seminar-selector-empty');
+
+  if (!selectedSeminar) {
+    panel.style.display = 'none';
+    empty.style.display = 'block';
+    return;
+  }
+
+  empty.style.display = 'none';
+  panel.style.display = 'block';
+  document.getElementById('seminar-selected-title').textContent = `${selectedSeminar.seminar_type?.replace(/_/g, ' ') || 'Seminar'} • ${formatDateTime(selectedSeminar.scheduled_at)}`;
+  loadApplicationPicker();
+  loadAttendees();
+}
+
+async function loadApplicationPicker() {
+  const picker = document.getElementById('application-picker');
+  picker.innerHTML = '<option value="">Loading applications...</option>';
+
+  const [{ data: apps }, { data: attendees }] = await Promise.all([
+    fetchApplications({ perPage: 200 }),
+    fetchSeminarAttendees(selectedSeminar.id),
+  ]);
+
+  const attendeeIds = new Set((attendees || []).map(item => item.application_id).filter(Boolean));
+  const candidates = (apps || []).filter(app => {
+    if (attendeeIds.has(app.id)) return false;
+    return canApplicationAttendSeminar(app.application_type, selectedSeminar.seminar_type);
+  });
+
+  if (candidates.length === 0) {
+    picker.innerHTML = '<option value="">No available applications</option>';
+    return;
+  }
+
+  picker.innerHTML = ['<option value="">Select an application to add...</option>', ...candidates.map(app => {
+    const statusLabel = String(app.status || 'pending').replace(/_/g, ' ');
+    return `<option value="${app.id}" data-ref="${escapeHtml(app.reference_number || '')}" data-name="${escapeHtml(app.applicant_name || '')}">${escapeHtml(app.applicant_name || 'Applicant')} • ${escapeHtml(app.reference_number || '')} • ${escapeHtml(statusLabel)}</option>`;
+  })].join('');
+}
+
+async function loadAttendees() {
+  if (!selectedSeminar) return;
+
+  const { data } = await fetchSeminarAttendees(selectedSeminar.id);
+  const tbody = document.getElementById('attendee-table-body');
+
+  if (!data || data.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--gray-500);padding:2rem;">No attendees yet.</td></tr>';
+    document.getElementById('attendance-summary').textContent = '0 present • 0 absent • 0 pending';
+    return;
+  }
+
+  const summary = summarizeAttendance(data.map(item => ({
+    attendance_status: item.attendance_status ?? item.status ?? 'pending',
+  })));
+  document.getElementById('attendance-summary').textContent = `${summary.present} present • ${summary.absent} absent • ${summary.pending} pending`;
+  document.getElementById('attendance-summary').className = `badge ${getAttendanceBadgeClass(summary.pending > 0 ? 'pending' : 'present')}`;
+
+  tbody.innerHTML = data.map(attendee => `
+    <tr>
+      <td>${escapeHtml(attendee.applicant_name || 'Applicant')}</td>
+      <td>${escapeHtml(attendee.reference_number || '—')}</td>
+      <td><span class="badge ${getAttendanceBadgeClass(attendee.attendance_status ?? attendee.status ?? 'pending')}">${escapeHtml(String(attendee.attendance_status ?? attendee.status ?? 'pending').replace(/_/g, ' '))}</span></td>
+      <td>
+        <select class="form-control attendee-status" data-attendee-id="${attendee.id}">
+          <option value="pending" ${((attendee.attendance_status ?? attendee.status ?? 'pending') === 'pending') ? 'selected' : ''}>Pending</option>
+          <option value="present" ${((attendee.attendance_status ?? attendee.status ?? 'pending') === 'present') ? 'selected' : ''}>Present</option>
+          <option value="absent" ${((attendee.attendance_status ?? attendee.status ?? 'pending') === 'absent') ? 'selected' : ''}>Absent</option>
+        </select>
+      </td>
+    </tr>
+  `).join('');
+
+  tbody.querySelectorAll('.attendee-status').forEach(select => {
+    select.addEventListener('change', async (event) => {
+      const { error } = await updateSeminarAttendeeStatus(event.target.dataset.attendeeId, event.target.value);
+      if (error) {
+        showToast(error.message || 'Failed to update attendance.', 'danger');
+        return;
+      }
+
+      showToast('Attendance updated.', 'success');
+      loadAttendees();
+    });
+  });
+}
+
+document.getElementById('btn-create-seminar').addEventListener('click', async () => {
+  const seminarType = document.getElementById('seminar-type').value;
+  const scheduledAt = document.getElementById('seminar-date').value;
+  const location = document.getElementById('seminar-location').value.trim();
+  const notes = document.getElementById('seminar-notes').value.trim();
+
+  if (!seminarType || !scheduledAt) {
+    showToast('Please choose a seminar type and date.', 'warning');
+    return;
+  }
+
+  const { data, error } = await createSeminar({ seminar_type: seminarType, scheduled_at: scheduledAt, location, notes });
+  if (error) {
+    showToast(error.message || 'Failed to save seminar.', 'danger');
+    return;
+  }
+
+  selectedSeminar = data;
+  document.getElementById('seminar-date').value = '';
+  document.getElementById('seminar-location').value = '';
+  document.getElementById('seminar-notes').value = '';
+  showToast('Seminar saved.', 'success');
+  await loadSeminars();
+  renderAttendancePanel();
+});
+
+document.getElementById('btn-add-attendee').addEventListener('click', async () => {
+  if (!selectedSeminar) {
+    showToast('Select a seminar first.', 'warning');
+    return;
+  }
+
+  const picker = document.getElementById('application-picker');
+  const applicationId = picker.value;
+  if (!applicationId) {
+    showToast('Select an application from the list first.', 'warning');
+    return;
+  }
+
+  const option = picker.options[picker.selectedIndex];
+  const applicantName = option?.dataset?.name || 'Applicant';
+  const referenceNumber = option?.dataset?.ref || '';
+
+  const { error: attendeeError } = await addSeminarAttendee(selectedSeminar.id, applicationId, {
+    applicant_name: applicantName,
+    reference_number: referenceNumber,
+  });
+
+  if (attendeeError) {
+    showToast(attendeeError.message || 'Failed to add applicant to seminar.', 'danger');
+    return;
+  }
+
+  picker.value = '';
+  showToast('Applicant added to seminar.', 'success');
+  loadApplicationPicker();
+  loadAttendees();
+});
+
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  const sb = getSupabaseClient();
+  if (sb) await sb.auth.signOut();
+  window.location.href = 'login.html';
+});
+</script>
+<script type="module" src="../js/site.js"></script>
+</body>
+</html>

@@ -30,14 +30,18 @@
         <span class="nav-icon">📋</span>
         <span class="nav-label">Applications</span>
       </a>
+      <a href="seminars.html">
+        <span class="nav-icon">🎓</span>
+        <span class="nav-label">Seminars</span>
+      </a>
       <a href="services.html">
         <span class="nav-icon">🛠️</span>
         <span class="nav-label">Services</span>
       </a>
       <a href="logs.html">
-      <span class="nav-icon">📜</span>
-      <span class="nav-label">Logs</span>
-    </a>
+        <span class="nav-icon">📜</span>
+        <span class="nav-label">Logs</span>
+      </a>
     </nav>
     <div class="sidebar-footer">
       <button class="btn btn-outline btn-sm btn-block" id="btn-logout"
@@ -117,6 +121,7 @@
                   <select id="status-select" class="form-control">
                     <option value="pending">⏳ Pending</option>
                     <option value="for_payment">💳 For Payment</option>
+                    <option value="seminar_scheduled">📅 Seminar Scheduled</option>
                     <option value="approved">✅ Approved</option>
                     <option value="rejected">❌ Rejected</option>
                     <option value="needs_revision">📝 Needs Revision</option>
@@ -128,6 +133,32 @@
                             placeholder="Enter feedback or instructions for the applicant…"></textarea>
                 </div>
                 <button class="btn btn-primary btn-block" id="btn-update">Update</button>
+              </div>
+            </div>
+
+            <div id="seminar-card" class="card" style="margin-top:1.25rem; display:none;">
+              <div class="card-header">📅 Schedule Seminar</div>
+              <div class="card-body">
+                <div class="form-group">
+                  <label for="seminar-type">Seminar Type</label>
+                  <select id="seminar-type" class="form-control">
+                    <option value="food_handlers_training">Food Handlers Training Seminar</option>
+                    <option value="hiv_seminar">HIV Seminar</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="seminar-date">Date & Time</label>
+                  <input id="seminar-date" type="datetime-local" class="form-control" />
+                </div>
+                <div class="form-group">
+                  <label for="seminar-location">Location</label>
+                  <input id="seminar-location" type="text" class="form-control" placeholder="e.g. NARRA MHO Training Hall" />
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                  <label for="seminar-notes">Notes</label>
+                  <textarea id="seminar-notes" class="form-control" rows="3" placeholder="Optional instructions for the applicant"></textarea>
+                </div>
+                <button class="btn btn-primary btn-block" id="btn-schedule-seminar" style="margin-top:1rem;">Schedule Seminar</button>
               </div>
             </div>
 
@@ -169,10 +200,11 @@
 
 <script type="module">
 import { getSupabaseClient } from '../js/supabase.js';
-import { fetchApplicationById, updateApplicationStatus, addFeedback, deleteApplicationFile, deleteApplication } from '../js/db.js';
+import { fetchApplicationById, updateApplicationStatus, addFeedback, deleteApplicationFile, deleteApplication, scheduleSeminar } from '../js/db.js';
 import { getApplicationTypeById, getApplicationTypeName, initServiceTypes } from '../js/data.js';
 import { getQueryParam, escapeHtml, formatDateTime, showToast } from '../js/utils.js';
 import { describeFee } from '../js/fees.js';
+import { isSeminarRequired, getSeminarLabel } from '../js/seminars.js';
 
 let currentApp = null;
 
@@ -217,6 +249,16 @@ function renderApplication(app) {
   // Status badge
   document.getElementById('status-badge-wrap').innerHTML = statusBadge(app.status, 'lg');
   document.getElementById('status-select').value          = app.status;
+
+  const seminarCard = document.getElementById('seminar-card');
+  if (seminarCard) {
+    const required = isSeminarRequired(app.application_type);
+    seminarCard.style.display = required ? 'block' : 'none';
+    if (required) {
+      const seminarType = app.seminar_details?.seminar_type || (app.application_type === 'health_card_non_food_handlers_green' ? 'hiv_seminar' : 'food_handlers_training');
+      document.getElementById('seminar-type').value = seminarType;
+    }
+  }
 
   // Meta fields
   const meta = [
@@ -324,11 +366,12 @@ function renderFeedback(feedbacks) {
 
 function statusBadge(status, size) {
   const map = {
-    pending:        ['badge-pending',  '⏳ Pending'],
-    for_payment:    ['badge-payment',  '💳 For Payment'],
-    approved:       ['badge-approved', '✅ Approved'],
-    rejected:       ['badge-rejected', '❌ Rejected'],
-    needs_revision: ['badge-revision', '📝 Needs Revision'],
+    pending:          ['badge-pending',  '⏳ Pending'],
+    for_payment:      ['badge-payment',  '💳 For Payment'],
+    seminar_scheduled: ['badge-warning',  '📅 Seminar Scheduled'],
+    approved:         ['badge-approved', '✅ Approved'],
+    rejected:         ['badge-rejected', '❌ Rejected'],
+    needs_revision:   ['badge-revision', '📝 Needs Revision'],
   };
   const [cls, label] = map[status] || ['badge-pending', status];
   const style = size === 'lg' ? 'font-size:1rem;padding:.4rem 1rem;' : '';
@@ -375,6 +418,47 @@ document.getElementById('btn-update').addEventListener('click', () => {
       btn.textContent = 'Update';
     }
   });
+});
+
+// ── Schedule seminar ───────────────────────────────────────────────────────
+document.getElementById('btn-schedule-seminar').addEventListener('click', async () => {
+  if (!currentApp) return;
+
+  const seminarType = document.getElementById('seminar-type').value;
+  const scheduledAt = document.getElementById('seminar-date').value;
+  const location = document.getElementById('seminar-location').value.trim();
+  const notes = document.getElementById('seminar-notes').value.trim();
+
+  if (!scheduledAt) {
+    showToast('Please choose a seminar date and time.', 'warning');
+    return;
+  }
+
+  const { error } = await scheduleSeminar(currentApp.id, {
+    seminar_type: seminarType,
+    scheduled_at: new Date(scheduledAt).toISOString(),
+    location,
+    notes,
+  });
+
+  if (error) {
+    showToast(error.message || 'Failed to schedule seminar.', 'danger');
+    return;
+  }
+
+  currentApp.status = 'seminar_scheduled';
+  currentApp.seminar_details = {
+    seminar_type: seminarType,
+    scheduled_at: new Date(scheduledAt).toISOString(),
+    location,
+    notes,
+  };
+  document.getElementById('status-select').value = 'seminar_scheduled';
+  document.getElementById('status-badge-wrap').innerHTML = statusBadge('seminar_scheduled', 'lg');
+  document.getElementById('seminar-date').value = '';
+  document.getElementById('seminar-location').value = '';
+  document.getElementById('seminar-notes').value = '';
+  showToast('Seminar scheduled. The applicant will be notified through the status page.', 'success');
 });
 
 // ── Delete file ──────────────────────────────────────────────────────────────
