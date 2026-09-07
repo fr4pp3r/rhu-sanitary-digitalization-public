@@ -24,6 +24,7 @@
       <li><a href="index.html" class="active">Home</a></li>
       <li><a href="status.html">Track Application</a></li>
       <li><a href="update-documents.html">Upload Documents</a></li>
+      <li><a href="#reports-complaints">Reports & Complaints</a></li>
       <li><a href="admin/login.html">Admin</a></li>
     </ul>
   </nav>
@@ -81,6 +82,53 @@
     </div>
   </div>
 
+  <section id="reports-complaints" class="card mb-4" style="background:#fff; border:1px solid var(--gray-200);">
+    <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+      <div>
+        <div style="font-size:.82rem; color:var(--gray-500); text-transform:uppercase; letter-spacing:.06em;">Public Service</div>
+        <h2 style="margin:0; font-size:1.15rem;">Report or Complaint Submission</h2>
+      </div>
+      <span class="badge badge-warning">📣 Submit Here</span>
+    </div>
+    <div class="card-body">
+      <form id="report-complaint-form" novalidate>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="reporter_name">Full Name <span class="required">*</span></label>
+            <input type="text" id="reporter_name" name="reporter_name" class="form-control" placeholder="e.g. Maria Dela Cruz" required />
+          </div>
+          <div class="form-group">
+            <label for="contact_info">Contact Number or Email <span class="required">*</span></label>
+            <input type="text" id="contact_info" name="contact_info" class="form-control" placeholder="e.g. 09171234567 or sample@email.com" required />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="complaint_type">Type <span class="required">*</span></label>
+            <select id="complaint_type" name="complaint_type" class="form-control">
+              <option value="report">Report</option>
+              <option value="complaint">Complaint</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="subject">Subject <span class="required">*</span></label>
+            <input type="text" id="subject" name="subject" class="form-control" placeholder="Brief title of your report or complaint" required />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="details">Details <span class="required">*</span></label>
+          <textarea id="details" name="details" class="form-control" rows="5" placeholder="Describe the concern, incident, or issue in detail." required></textarea>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; margin-top:1rem;">
+          <button type="submit" class="btn btn-primary">Submit Report / Complaint</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
 </main>
 
 <!-- ── Footer ── -->
@@ -91,7 +139,8 @@
 <!-- ── Scripts ── -->
 <script type="module">
   import { getApplicationTypes, initServiceTypes } from './js/data.js';
-  import { escapeHtml } from './js/utils.js';
+  import { escapeHtml, showToast } from './js/utils.js';
+  import { submitReportComplaint } from './js/db.js';
 
   const grid = document.getElementById('types-grid');
   document.getElementById('year').textContent = new Date().getFullYear();
@@ -111,6 +160,27 @@
       grid.appendChild(card);
     });
   })();
+
+  document.getElementById('report-complaint-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const payload = {
+      reporter_name: document.getElementById('reporter_name').value,
+      contact_info: document.getElementById('contact_info').value,
+      complaint_type: document.getElementById('complaint_type').value,
+      subject: document.getElementById('subject').value,
+      details: document.getElementById('details').value,
+    };
+
+    const { data, error } = await submitReportComplaint(payload);
+    if (error) {
+      showToast(error.message || 'Unable to submit your report.', 'danger');
+      return;
+    }
+
+    form.reset();
+    showToast(`Thank you. Your ${data.complaint_type} has been received with reference ${data.reference_number}.`, 'success');
+  });
 </script>
 <script type="module" src="js/site.js"></script>
 </body>

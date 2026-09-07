@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reports & Complaints – NARRA MUNICIPAL HEALTH OFFICE Admin</title>
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+<body>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<div class="admin-layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <img src="../assets/logo/Narra-MHO.png" alt="NARRA MHO" class="sidebar-logo" />
+      <div>
+        <div style="font-size:.9rem;">NARRA MHO Admin</div>
+        <div style="font-size:.72rem;opacity:.7;">Services Portal</div>
+      </div>
+    </div>
+    <nav class="sidebar-nav">
+      <a href="dashboard.html">
+        <span class="nav-icon">📊</span>
+        <span class="nav-label">Dashboard</span>
+      </a>
+      <a href="applications.html">
+        <span class="nav-icon">📋</span>
+        <span class="nav-label">Applications</span>
+      </a>
+      <a href="reports.html" class="active">
+        <span class="nav-icon">📣</span>
+        <span class="nav-label">Reports</span>
+      </a>
+      <a href="seminars.html">
+        <span class="nav-icon">🎓</span>
+        <span class="nav-label">Seminars</span>
+      </a>
+      <a href="services.html">
+        <span class="nav-icon">🛠️</span>
+        <span class="nav-label">Services</span>
+      </a>
+      <a href="logs.html">
+        <span class="nav-icon">📜</span>
+        <span class="nav-label">Logs</span>
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <button class="btn btn-outline btn-sm btn-block" id="btn-logout" style="color:#fff;border-color:rgba(255,255,255,.5);">
+        Sign Out
+      </button>
+    </div>
+  </aside>
+
+  <div class="admin-main">
+    <div class="admin-topbar">
+      <button id="sidebar-toggle" class="btn btn-outline btn-sm">☰</button>
+      <h1>Reports & Complaints</h1>
+      <span id="admin-email" style="font-size:.88rem; color:var(--gray-600);"></span>
+    </div>
+
+    <div class="admin-content">
+      <div class="search-filter-bar">
+        <div class="search-input-wrap">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="search-input" class="form-control" placeholder="Search reports or complainants…" />
+        </div>
+        <select id="type-filter" class="form-control" style="width:auto;min-width:160px;">
+          <option value="all">All Types</option>
+          <option value="report">Reports</option>
+          <option value="complaint">Complaints</option>
+        </select>
+        <button class="btn btn-primary" id="btn-apply-filter">Apply</button>
+      </div>
+
+      <div class="card">
+        <div class="card-body" style="padding:0;">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Reference #</th>
+                  <th>Type</th>
+                  <th>Reporter</th>
+                  <th>Contact</th>
+                  <th>Subject</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="reports-tbody">
+                <tr><td colspan="7" style="text-align:center;color:var(--gray-500);padding:2rem;">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast-container" class="toast-container"></div>
+
+<script type="module">
+import { getSupabaseClient } from '../js/supabase.js';
+import { fetchReportComplaints } from '../js/db.js';
+import { escapeHtml, formatDateTime } from '../js/utils.js';
+
+let currentSearch = '';
+let currentType = 'all';
+
+(async () => {
+  const sb = getSupabaseClient();
+  const { data: { session } } = await sb?.auth?.getSession() ?? {};
+  if (!session) { window.location.href = 'login.html'; return; }
+  document.getElementById('admin-email').textContent = session.user.email;
+  await loadReports();
+})();
+
+async function loadReports() {
+  const { data: rows, error } = await fetchReportComplaints({ search: currentSearch, type: currentType, page: 1, perPage: 100 });
+  const tbody = document.getElementById('reports-tbody');
+
+  if (error) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--danger);padding:2rem;">Could not load reports.</td></tr>`;
+    return;
+  }
+
+  if (!rows || rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--gray-500);padding:2rem;">No reports or complaints found.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map(item => `
+    <tr>
+      <td><code>${escapeHtml(item.reference_number || '—')}</code></td>
+      <td><span class="badge ${item.complaint_type === 'complaint' ? 'badge-rejected' : 'badge-warning'}">${escapeHtml(item.complaint_type || 'report')}</span></td>
+      <td>${escapeHtml(item.reporter_name || '—')}</td>
+      <td style="font-size:.85rem;">${escapeHtml(item.contact_info || '—')}</td>
+      <td>${escapeHtml(item.subject || '—')}</td>
+      <td style="font-size:.85rem;white-space:nowrap;">${formatDateTime(item.created_at)}</td>
+      <td><span class="badge ${statusClass(item.status)}">${escapeHtml(item.status || 'new')}</span></td>
+    </tr>
+  `).join('');
+}
+
+function statusClass(status = 'new') {
+  const map = {
+    new: 'badge-pending',
+    reviewed: 'badge-warning',
+    resolved: 'badge-approved',
+  };
+  return map[status] || 'badge-pending';
+}
+
+document.getElementById('btn-apply-filter').addEventListener('click', () => {
+  currentSearch = document.getElementById('search-input').value.trim();
+  currentType = document.getElementById('type-filter').value;
+  loadReports();
+});
+
+document.getElementById('search-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('btn-apply-filter').click();
+});
+
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  const sb = getSupabaseClient();
+  if (sb) await sb.auth.signOut();
+  window.location.href = 'login.html';
+});
+</script>
+<script type="module" src="../js/site.js"></script>
+</body>
+</html>

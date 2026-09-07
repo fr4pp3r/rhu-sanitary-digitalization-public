@@ -14,11 +14,12 @@ let _client = null;
 
 function getSupabaseClient() {
   if (_client) return _client;
-  if (typeof window.supabase === 'undefined') {
+  const supabaseApi = typeof globalThis !== 'undefined' ? globalThis.supabase : undefined;
+  if (!supabaseApi) {
     console.warn('Supabase JS SDK not loaded. Running in demo / offline mode.');
     return null;
   }
-  _client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
+  _client = supabaseApi.createClient(SUPABASE_URL, SUPABASE_ANON);
   return _client;
 }
 

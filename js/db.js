@@ -13,6 +13,7 @@ import { generateReferenceNumber, saveLocal, loadLocal } from './utils.js';
 
 // ─── Demo / offline store ─────────────────────────────────────────────────────
 const STORE_KEY = 'rhu_applications';
+const REPORT_COMPLAINTS_KEY = 'rhu_report_complaints';
 const SEMINARS_KEY = 'rhu_seminars';
 const SEMINAR_ATTENDEES_KEY = 'rhu_seminar_attendees';
 const API_BASE = '/api';
@@ -30,6 +31,8 @@ const IMAGE_JPEG_QUALITY = 0.78;
 
 function _loadStore() { return loadLocal(STORE_KEY, []); }
 function _saveStore(rows) { saveLocal(STORE_KEY, rows); }
+function _loadReportComplaints() { return loadLocal(REPORT_COMPLAINTS_KEY, []); }
+function _saveReportComplaints(rows) { saveLocal(REPORT_COMPLAINTS_KEY, rows); }
 function _loadSeminars() { return loadLocal(SEMINARS_KEY, []); }
 function _saveSeminars(rows) { saveLocal(SEMINARS_KEY, rows); }
 function _loadSeminarAttendees() { return loadLocal(SEMINAR_ATTENDEES_KEY, []); }
@@ -134,6 +137,103 @@ async function fetchLogs({ page = 1, perPage = 20 } = {}) {
   return { data: slice, error: null };
 }
 
+async function submitReportComplaint(payload = {}) {
+  const normalized = {
+    reporter_name: String(payload.reporter_name || '').trim(),
+    contact_info: String(payload.contact_info || '').trim(),
+    complaint_type: String(payload.complaint_type || 'report').trim().toLowerCase(),
+    subject: String(payload.subject || '').trim(),
+    details: String(payload.details || '').trim(),
+  };
+
+  if (!normalized.reporter_name || !normalized.contact_info || !normalized.subject || !normalized.details) {
+    return { data: null, error: { message: 'Please complete all required fields.' } };
+  }
+
+  if (!['report', 'complaint'].includes(normalized.complaint_type)) {
+    normalized.complaint_type = 'report';
+  }
+
+  const reference_number = `RC-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}${String(new Date().getDate()).padStart(2, '0')}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data, error } = await sb
+      .from('report_complaints')
+      .insert({
+        reference_number,
+        reporter_name: normalized.reporter_name,
+        contact_info: normalized.contact_info,
+        complaint_type: normalized.complaint_type,
+        subject: normalized.subject,
+        details: normalized.details,
+        status: 'new',
+      })
+      .select()
+      .single();
+
+    if (error) return { data: null, error };
+
+    await logPublicAction('Submitted report or complaint', normalized.reporter_name, reference_number, {
+      complaint_type: normalized.complaint_type,
+      subject: normalized.subject,
+    });
+    return { data: normalizeReportComplaintRecord(data), error: null };
+  }
+
+  const rows = _loadReportComplaints();
+  const record = {
+    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    reference_number,
+    reporter_name: normalized.reporter_name,
+    contact_info: normalized.contact_info,
+    complaint_type: normalized.complaint_type,
+    subject: normalized.subject,
+    details: normalized.details,
+    status: 'new',
+    created_at: new Date().toISOString(),
+  };
+  rows.push(record);
+  _saveReportComplaints(rows);
+
+  await logPublicAction('Submitted report or complaint', normalized.reporter_name, reference_number, {
+    complaint_type: normalized.complaint_type,
+    subject: normalized.subject,
+  });
+
+  return { data: normalizeReportComplaintRecord(record), error: null };
+}
+
+async function fetchReportComplaints({ search = '', type = 'all', page = 1, perPage = 15 } = {}) {
+  const sb = getSupabaseClient();
+  if (sb) {
+    let query = sb.from('report_complaints').select('*').order('created_at', { ascending: false });
+    if (type && type !== 'all') query = query.eq('complaint_type', type);
+    if (search) {
+      query = query.or(
+        `reporter_name.ilike.%${search}%,contact_info.ilike.%${search}%,subject.ilike.%${search}%,reference_number.ilike.%${search}%`
+      );
+    }
+    const { data, error } = await query.range((page - 1) * perPage, page * perPage - 1);
+    return { data: data || [], error };
+  }
+
+  let rows = _loadReportComplaints();
+  if (type && type !== 'all') rows = rows.filter(row => (row.complaint_type || 'report') === type);
+  if (search) {
+    const q = search.toLowerCase();
+    rows = rows.filter(row =>
+      (row.reporter_name || '').toLowerCase().includes(q) ||
+      (row.contact_info || '').toLowerCase().includes(q) ||
+      (row.subject || '').toLowerCase().includes(q) ||
+      (row.reference_number || '').toLowerCase().includes(q)
+    );
+  }
+  rows = [...rows].reverse();
+  const start = (page - 1) * perPage;
+  return { data: rows.slice(start, start + perPage), error: null };
+}
+
 function normalizeApplicationRecord(record) {
   if (!record || typeof record !== 'object') return record;
   const uploaded = Array.isArray(record.uploaded_files)
@@ -155,6 +255,18 @@ function normalizeApplicationRecord(record) {
     seminars: seminarRows,
     seminar_details: seminarDetails,
     seminar: seminarDetails,
+  };
+}
+
+function normalizeReportComplaintRecord(record) {
+  if (!record || typeof record !== 'object') return record;
+  return {
+    ...record,
+    complaint_type: record.complaint_type || 'report',
+    status: record.status || 'new',
+    subject: record.subject || '',
+    details: record.details || '',
+    created_at: record.created_at || new Date().toISOString(),
   };
 }
 
@@ -1175,6 +1287,7 @@ async function fetchStats() {
   }
 
   const rows = _loadStore();
+  const complaints = _loadReportComplaints();
   const count = s => rows.filter(r => r.status === s).length;
   return {
     total:            rows.length,
@@ -1184,12 +1297,15 @@ async function fetchStats() {
     approved:         count('approved'),
     rejected:         count('rejected'),
     needs_revision:   count('needs_revision'),
+    report_complaints: complaints.length,
   };
 }
 
 export { fetchLogs, logAdminAction, logPublicAction,
   submitApplication,
+  submitReportComplaint,
   fetchApplications,
+  fetchReportComplaints,
   fetchByReferenceNumber,
   fetchApplicationById,
   fetchApplicationSeminars,

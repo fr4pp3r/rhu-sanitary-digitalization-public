@@ -80,6 +80,24 @@ create table if not exists public.feedback (
 create index if not exists idx_feedback_application_id
   on public.feedback (application_id);
 
+-- ── Table: report_complaints ─────────────────────────────────
+create table if not exists public.report_complaints (
+  id             uuid        primary key default gen_random_uuid(),
+  reference_number text       not null unique,
+  reporter_name   text        not null,
+  contact_info    text        not null,
+  complaint_type  text        not null default 'report'
+                                check (complaint_type in ('report', 'complaint')),
+  subject         text        not null,
+  details         text        not null,
+  status          text        not null default 'new'
+                                check (status in ('new', 'reviewed', 'resolved')),
+  created_at      timestamptz not null default now()
+);
+
+create index if not exists idx_report_complaints_created_at
+  on public.report_complaints (created_at desc);
+
 -- ── Table: seminars ──────────────────────────────────────────
 create table if not exists public.seminars (
   id             uuid        primary key default gen_random_uuid(),
@@ -146,6 +164,7 @@ alter table public.applications        enable row level security;
 alter table public.application_details enable row level security;
 alter table public.uploaded_files      enable row level security;
 alter table public.feedback            enable row level security;
+alter table public.report_complaints  enable row level security;
 alter table public.service_types       enable row level security;
 alter table public.logs             enable row level security;
 
@@ -184,6 +203,16 @@ create policy "public_select_application_details"
 drop policy if exists "public_select_feedback" on public.feedback;
 create policy "public_select_feedback"
   on public.feedback for select
+  using (true);
+
+drop policy if exists "public_insert_report_complaints" on public.report_complaints;
+create policy "public_insert_report_complaints"
+  on public.report_complaints for insert
+  with check (true);
+
+drop policy if exists "public_select_report_complaints" on public.report_complaints;
+create policy "public_select_report_complaints"
+  on public.report_complaints for select
   using (true);
 
 drop policy if exists "public_select_seminars" on public.seminars;
@@ -228,6 +257,13 @@ create policy "admin_all_uploaded_files"
 drop policy if exists "admin_all_feedback" on public.feedback;
 create policy "admin_all_feedback"
   on public.feedback for all
+  to authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists "admin_all_report_complaints" on public.report_complaints;
+create policy "admin_all_report_complaints"
+  on public.report_complaints for all
   to authenticated
   using (true)
   with check (true);
