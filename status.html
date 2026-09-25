@@ -55,6 +55,11 @@
           Search
         </button>
       </div>
+      <div class="form-group" style="margin-top:1rem;">
+        <label for="access-token-input">Access Token <span style="color:var(--gray-500);font-weight:400;">(required for protected applications)</span></label>
+        <input type="password" id="access-token-input" class="form-control" placeholder="Paste the token from your submission receipt" autocomplete="off" />
+        <small class="form-hint">The token is stored only in this browser. Never share it publicly.</small>
+      </div>
     </form>
 
     <!-- Result area -->
@@ -80,6 +85,7 @@ document.getElementById('year').textContent = new Date().getFullYear();
 
 const form      = document.getElementById('track-form');
 const input     = document.getElementById('ref-input');
+const accessTokenInput = document.getElementById('access-token-input');
 const resultDiv = document.getElementById('result-area');
 const errDiv    = document.getElementById('ref-input-err');
 const searchBtn = document.getElementById('btn-search');
@@ -91,7 +97,7 @@ let receiptFile = null;
   const preRef = getQueryParam('ref');
   if (preRef) {
     input.value = preRef;
-    doSearch(preRef);
+    doSearch(preRef, accessTokenInput?.value || '');
   }
 })();
 
@@ -100,26 +106,27 @@ form.addEventListener('submit', e => {
   const val = input.value.trim();
   if (!val) { errDiv.classList.remove('hidden'); return; }
   errDiv.classList.add('hidden');
-  doSearch(val);
+  doSearch(val, accessTokenInput?.value || '');
 });
 
-async function doSearch(ref) {
+async function doSearch(ref, accessToken = '') {
   searchBtn.disabled = true;
   searchBtn.textContent = '⏳ Searching…';
   resultDiv.classList.add('hidden');
   resultDiv.innerHTML = '';
 
-  const { data, error } = await fetchByReferenceNumber(ref);
+  const { data, error } = await fetchByReferenceNumber(ref, accessToken);
 
   searchBtn.disabled = false;
   searchBtn.textContent = 'Search';
 
   if (error || !data) {
+    const message = error?.message || 'Application not found.';
     resultDiv.innerHTML = `
       <div class="alert alert-danger mt-3" style="margin-top:1rem;">
         <span class="alert-icon">❌</span>
-        <div><strong>Not found.</strong> No application matches reference number <strong>${escapeHtml(ref)}</strong>.
-        Please check your reference number and try again.</div>
+        <div><strong>Unable to load application.</strong> ${escapeHtml(message)}
+        Check your reference number and access token, then try again.</div>
       </div>`;
     resultDiv.classList.remove('hidden');
     return;
@@ -335,7 +342,7 @@ function renderResult(app) {
         <span class="file-icon">${fileIcon(name)}</span>
         <span class="file-name">${escapeHtml(name)}</span>
         <span class="file-size">${escapeHtml(f.file_type || 'Uploaded')}</span>
-        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline" style="flex-shrink:0;">View</a>` : ''}
+        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline" style="flex-shrink:0;">View</a>` : '<span style="color:var(--gray-500);font-size:.85rem;">Link unavailable — refresh to retry.</span>'}
       </div>`;
     }).join('') : '<p style="color:var(--gray-500);font-size:.9rem;margin:0;">No receipt uploaded yet.</p>';
 
@@ -454,7 +461,6 @@ async function uploadReceipt() {
   showToast('Receipt uploaded successfully. The admin can now verify it.', 'success');
   doSearch(input.value.trim());
 }
-</script>
 </script>
 <script type="module" src="js/site.js"></script>
 </body>

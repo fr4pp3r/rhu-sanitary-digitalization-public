@@ -17,6 +17,7 @@ const REPORT_COMPLAINTS_KEY = 'rhu_report_complaints';
 const SEMINARS_KEY = 'rhu_seminars';
 const SEMINAR_ATTENDEES_KEY = 'rhu_seminar_attendees';
 const API_BASE = '/api';
+const ACCESS_TOKEN_STORE_KEY = 'rhu_application_access_tokens';
 const ALLOWED_UPLOAD_MIME_TYPES = new Set([
   'application/pdf',
   'image/jpeg',
@@ -42,6 +43,59 @@ function _saveSeminarAttendees(rows) { saveLocal(SEMINAR_ATTENDEES_KEY, rows); }
 const LOGS_KEY = 'rhu_logs';
 function _loadLogs() { return loadLocal(LOGS_KEY, []); }
 function _saveLogs(logs) { saveLocal(LOGS_KEY, logs); }
+
+function normalizeReferenceNumber(value) {
+  return String(value || '').trim().toUpperCase();
+}
+
+function loadAccessTokens() {
+  try {
+    const value = globalThis.localStorage?.getItem(ACCESS_TOKEN_STORE_KEY);
+    const parsed = value ? JSON.parse(value) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function getApplicantAccessToken(referenceNumber) {
+  const reference = normalizeReferenceNumber(referenceNumber);
+  return readApplicantTokenFromStore(loadAccessTokens(), reference);
+}
+
+function readApplicantTokenFromStore(tokens, referenceNumber) {
+  const value = tokens[normalizeReferenceNumber(referenceNumber)];
+  return typeof value === 'string' ? value : '';
+}
+
+function saveApplicantAccessToken(referenceNumber, token) {
+  const reference = normalizeReferenceNumber(referenceNumber);
+  const normalizedToken = String(token || '').trim();
+  if (!reference || !normalizedToken) return;
+
+  try {
+    const tokens = loadAccessTokens();
+    tokens[reference] = normalizedToken;
+    globalThis.localStorage?.setItem(ACCESS_TOKEN_STORE_KEY, JSON.stringify(tokens));
+  } catch {
+    return;
+  }
+}
+
+async function buildApiHeaders(referenceNumber = '') {
+  const headers = { 'Content-Type': 'application/json' };
+  const applicantToken = getApplicantAccessToken(referenceNumber);
+  if (applicantToken) headers['x-application-access-token'] = applicantToken;
+
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data } = await sb.auth.getSession();
+    const accessToken = data?.session?.access_token;
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  }
+
+  return headers;
+}
 
 /**
  * Log an admin action.
@@ -158,6 +212,7 @@ async function submitReportComplaint(payload = {}) {
 
   const sb = getSupabaseClient();
   if (sb) {
+    // Anon holds INSERT only on report_complaints, so a chained .select() would fail under RLS.
     const { data, error } = await sb
       .from('report_complaints')
       .insert({
@@ -168,17 +223,27 @@ async function submitReportComplaint(payload = {}) {
         subject: normalized.subject,
         details: normalized.details,
         status: 'new',
-      })
-      .select()
-      .single();
+      });
 
     if (error) return { data: null, error };
+
+    const record = {
+      id: data?.id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+      reference_number,
+      reporter_name: normalized.reporter_name,
+      contact_info: normalized.contact_info,
+      complaint_type: normalized.complaint_type,
+      subject: normalized.subject,
+      details: normalized.details,
+      status: 'new',
+      created_at: data?.created_at || new Date().toISOString(),
+    };
 
     await logPublicAction('Submitted report or complaint', normalized.reporter_name, reference_number, {
       complaint_type: normalized.complaint_type,
       subject: normalized.subject,
     });
-    return { data: normalizeReportComplaintRecord(data), error: null };
+    return { data: normalizeReportComplaintRecord(record), error: null };
   }
 
   const rows = _loadReportComplaints();
@@ -271,9 +336,11 @@ function normalizeReportComplaintRecord(record) {
 }
 
 async function tryApi(path, options = {}) {
+  const { treat404AsUnavailable = true, ...fetchOptions } = options;
+
   try {
-    const response = await fetch(`${API_BASE}${path}`, options);
-    if (response.status === 404 || response.status === 405) {
+    const response = await fetch(`${API_BASE}${path}`, fetchOptions);
+    if ((treat404AsUnavailable && response.status === 404) || response.status === 405) {
       return { available: false, data: null, error: null };
     }
 
@@ -429,52 +496,33 @@ async function submitApplication(payload) {
   });
 
   if (apiResult.available) {
-    const reference_number = apiResult.data?.reference_number || generateReferenceNumber();
-    await logPublicAction('Submitted application', payload.applicant_name, reference_number, { application_type: payload.application_type }).catch(err => {
-      console.warn('Failed to log public action:', err);
-    });
-    return { data: normalizeApplicationRecord(apiResult.data), error: apiResult.error };
-  }
-
-  const sb = getSupabaseClient();
-
-  const reference_number = generateReferenceNumber();
-
-  if (sb) {
-    // ── Supabase path ──
-    const { data: appRow, error: appErr } = await sb
-      .from('applications')
-      .insert({
-        reference_number,
-        applicant_name:   payload.applicant_name,
-        contact_info:     payload.contact_info,
-        application_type: payload.application_type,
-        fee_amount: Number.isFinite(Number(payload.fee_amount)) ? Number(payload.fee_amount) : null,
-        fee_category: payload.fee_category ? String(payload.fee_category) : null,
-        status:           'pending',
-      })
-      .select()
-      .single();
-
-    if (appErr) return { data: null, error: appErr };
-
-    // Insert detail rows
-    const detailRows = Object.entries(payload.details || {}).map(([field_name, field_value]) => ({
-      application_id: appRow.id,
-      field_name,
-      field_value: String(field_value ?? ''),
-    }));
-
-    if (detailRows.length > 0) {
-      const { error: detErr } = await sb.from('application_details').insert(detailRows);
-      if (detErr) console.warn('Could not save application details:', detErr.message);
+    if (apiResult.error || !apiResult.data) {
+      return { data: null, error: apiResult.error || { message: 'Application submission failed.' } };
     }
 
-    await logPublicAction('Submitted application', payload.applicant_name, reference_number, { application_type: payload.application_type });
-    return { data: normalizeApplicationRecord(appRow), error: null };
+    const data = normalizeApplicationRecord(apiResult.data);
+    const referenceNumber = data?.reference_number || '';
+    const accessToken = apiResult.data.access_token;
+    if (referenceNumber && accessToken) saveApplicantAccessToken(referenceNumber, accessToken);
+
+    await logPublicAction('Submitted application', payload.applicant_name, referenceNumber, {
+      application_type: payload.application_type,
+    }).catch(err => {
+      console.warn('Failed to log public action:', err);
+    });
+
+    return { data, error: null };
+  }
+
+  if (getSupabaseClient()) {
+    return {
+      data: null,
+      error: { message: 'Secure application service is unavailable. Please try again later.' },
+    };
   }
 
   // ── Demo / offline path ──
+  const reference_number = generateReferenceNumber();
   const row = {
     id:               crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
     reference_number,
@@ -508,7 +556,7 @@ async function fetchApplications({ status, search, page = 1, perPage = 15 } = {}
   if (sb) {
     let query = sb
       .from('applications')
-      .select('*')
+      .select('id, reference_number, applicant_name, contact_info, application_type, fee_amount, fee_category, status, created_at, updated_at')
       .order('created_at', { ascending: false })
       .range((page - 1) * perPage, page * perPage - 1);
 
@@ -540,28 +588,34 @@ async function fetchApplications({ status, search, page = 1, perPage = 15 } = {}
  * Get a single application by its reference number (public status tracking).
  * @param {string} referenceNumber
  */
-async function fetchByReferenceNumber(referenceNumber) {
-  const apiResult = await tryApi(`/status?reference=${encodeURIComponent(referenceNumber.trim())}`);
+async function fetchByReferenceNumber(referenceNumber, accessToken = '') {
+  const reference = normalizeReferenceNumber(referenceNumber);
+  if (accessToken) saveApplicantAccessToken(reference, accessToken);
+
+  const headers = await buildApiHeaders(reference);
+  const apiResult = await tryApi(`/status?reference=${encodeURIComponent(reference)}`, {
+    headers,
+    treat404AsUnavailable: false,
+  });
+
   if (apiResult.available) {
-    return { data: normalizeApplicationRecord(apiResult.data), error: apiResult.error };
+    if (apiResult.error || !apiResult.data) {
+      return { data: null, error: apiResult.error || { message: 'Application not found.' } };
+    }
+    return { data: normalizeApplicationRecord(apiResult.data), error: null };
   }
 
-  const sb = getSupabaseClient();
-
-  if (sb) {
-    const { data, error } = await sb
-      .from('applications')
-      .select('*, application_details(*), uploaded_files(*), feedback(*), seminars(*)')
-      .eq('reference_number', referenceNumber.trim().toUpperCase())
-      .single();
-    return { data: normalizeApplicationRecord(data), error };
+  if (getSupabaseClient()) {
+    return {
+      data: null,
+      error: { message: 'Secure status service is unavailable. Please try again later.' },
+    };
   }
 
   // Demo path
   const rows = _loadStore();
-  const row  = rows.find(r => r.reference_number.toUpperCase() === referenceNumber.trim().toUpperCase());
+  const row = rows.find(r => normalizeReferenceNumber(r.reference_number) === reference);
   if (!row) return { data: null, error: { message: 'Application not found.' } };
-  await logPublicAction('Submitted application', payload.applicant_name, reference_number, { application_type: payload.application_type });
   return { data: normalizeApplicationRecord(row), error: null };
 }
 
@@ -575,7 +629,7 @@ async function fetchApplicationById(id) {
   if (sb) {
     const { data, error } = await sb
       .from('applications')
-      .select('*, application_details(*), uploaded_files(*), feedback(*), seminars(*)')
+      .select('id, reference_number, applicant_name, contact_info, application_type, fee_amount, fee_category, status, created_at, updated_at, application_details(*), uploaded_files(*), feedback(*), seminars(*)')
       .eq('id', id)
       .single();
     return { data: normalizeApplicationRecord(data), error };
@@ -585,7 +639,6 @@ async function fetchApplicationById(id) {
   const rows = _loadStore();
   const row  = rows.find(r => r.id === id);
   if (!row) return { data: null, error: { message: 'Not found.' } };
-  await logPublicAction('Submitted application', payload.applicant_name, reference_number, { application_type: payload.application_type });
   return { data: normalizeApplicationRecord(row), error: null };
 }
 
@@ -947,9 +1000,11 @@ async function updateApplicationStatus(id, status) {
       .eq('id', id)
       .select()
       .single();
-    const { data: appRec } = await fetchApplicationById(id);
-    const refNum = appRec?.reference_number || null;
-    await logAdminAction(`Updated application status to ${status}`, { reference_number: refNum, newStatus: status });
+    if (!error) {
+      const { data: appRec } = await fetchApplicationById(id);
+      const refNum = appRec?.reference_number || null;
+      await logAdminAction(`Updated application status to ${status}`, { reference_number: refNum, newStatus: status });
+    }
     return { data, error };
   }
 
@@ -1010,74 +1065,60 @@ function extractStoragePathFromPublicUrl(publicUrl) {
  * Delete a single uploaded file from an application.
  *
  * @param {string} applicationId
- * @param {{id?:string, file_name?:string, file_url?:string}} fileRecord
+ * @param {{id?:string, file_name?:string, file_url?:string, storage_path?:string}} fileRecord
  * @returns {Promise<{data: object|null, error: object|null}>}
  */
 async function deleteApplicationFile(applicationId, fileRecord) {
-  // Log admin file deletion after successful removal
-  // Log admin file deletion after successful removal
-
   const sb = getSupabaseClient();
 
-if (sb) {
-      const fileUrl = fileRecord?.file_url || null;
-      const filePath = extractStoragePathFromPublicUrl(fileUrl);
+  if (sb) {
+    const fileUrl = fileRecord?.file_url || null;
+    const filePath = fileRecord?.storage_path || extractStoragePathFromPublicUrl(fileUrl);
 
-      if (filePath) {
-        const { error: storageErr } = await sb.storage.from('applications').remove([filePath]);
-        if (storageErr) {
-          console.warn('Storage file remove warning:', storageErr.message);
-        }
-      }
-
-      if (fileRecord?.id) {
-        const { data, error } = await sb
-          .from('uploaded_files')
-          .delete()
-          .eq('id', fileRecord.id)
-          .select()
-          .single();
-        // Log admin file deletion
-        const { data: appRec } = await fetchApplicationById(applicationId);
-      const refNum = appRec?.reference_number || null;
-      await logAdminAction('Deleted uploaded file', { reference_number: refNum, file_name: fileRecord?.file_name || fileRecord?.file_url });
-        return { data, error };
-      }
-
-      const query = sb
-        .from('uploaded_files')
-        .delete()
-        .eq('application_id', applicationId)
-        .eq('file_name', fileRecord?.file_name || '');
-
-      if (fileUrl) query.eq('file_url', fileUrl);
-
-      const { data, error } = await query.select();
-      const row = Array.isArray(data) ? data[0] || null : data || null;
-      // Log admin file deletion (by name)
-      await logAdminAction('Deleted uploaded file', { applicationId, fileName: fileRecord?.file_name });
-      return { data: row, error };
+    if (filePath) {
+      const { error: storageErr } = await sb.storage.from('applications').remove([filePath]);
+      if (storageErr) console.warn('Storage file remove warning:', storageErr.message);
     }
 
-    // Demo path
-    const rows = _loadStore();
-    const app = rows.find(r => r.id === applicationId);
-    if (!app) return { data: null, error: { message: 'Application not found.' } };
+    const query = sb
+      .from('uploaded_files')
+      .delete()
+      .eq('application_id', applicationId);
 
-    app.files = app.files || [];
-    const idx = app.files.findIndex(f =>
-      (fileRecord?.file_url && f.file_url === fileRecord.file_url) ||
-      (fileRecord?.file_name && f.file_name === fileRecord.file_name)
-    );
+    if (fileRecord?.id) query.eq('id', fileRecord.id);
+    else query.eq('file_name', fileRecord?.file_name || '');
+    if (fileUrl) query.eq('file_url', fileUrl);
 
-    if (idx === -1) return { data: null, error: { message: 'File not found.' } };
+    const { data, error } = await query.select();
+    if (error) return { data: null, error };
 
-    const [removed] = app.files.splice(idx, 1);
-    _saveStore(rows);
-    // Log admin file deletion in demo mode
-    await logAdminAction('Deleted uploaded file (demo)', { applicationId, fileName: removed.file_name });
-    return { data: removed, error: null };
+    const row = Array.isArray(data) ? data[0] || null : data || null;
+    const appRec = await fetchApplicationById(applicationId);
+    await logAdminAction('Deleted uploaded file', {
+      reference_number: appRec?.data?.reference_number || null,
+      file_name: fileRecord?.file_name || fileUrl,
+    });
+    return { data: row, error: null };
   }
+
+  // Demo path
+  const rows = _loadStore();
+  const app = rows.find(r => r.id === applicationId);
+  if (!app) return { data: null, error: { message: 'Application not found.' } };
+
+  app.files = app.files || [];
+  const idx = app.files.findIndex(f =>
+    (fileRecord?.file_url && f.file_url === fileRecord.file_url) ||
+    (fileRecord?.file_name && f.file_name === fileRecord.file_name)
+  );
+
+  if (idx === -1) return { data: null, error: { message: 'File not found.' } };
+
+  const [removed] = app.files.splice(idx, 1);
+  _saveStore(rows);
+  await logAdminAction('Deleted uploaded file (demo)', { applicationId, fileName: removed.file_name });
+  return { data: removed, error: null };
+}
 
 
 /**
@@ -1103,13 +1144,13 @@ async function deleteApplication(applicationId) {
   if (sb) {
     const { data: fileRows, error: fileFetchErr } = await sb
       .from('uploaded_files')
-      .select('id, file_url')
+      .select('id, file_url, storage_path')
       .eq('application_id', applicationId);
 
     if (fileFetchErr) return { data: null, error: fileFetchErr };
 
     const storagePaths = (fileRows || [])
-      .map(f => extractStoragePathFromPublicUrl(f.file_url))
+      .map(f => f.storage_path || extractStoragePathFromPublicUrl(f.file_url))
       .filter(Boolean);
 
     if (storagePaths.length > 0) {
@@ -1165,9 +1206,11 @@ async function uploadFile(applicationId, file, onProgress, options = {}) {
     return { url: null, error: { message: 'Unsupported file type.' } };
   }
 
+  const apiHeaders = await buildApiHeaders(options.referenceNumber || '');
   const signResult = await tryApi('/uploads/sign', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: apiHeaders,
+    treat404AsUnavailable: false,
     body: JSON.stringify({
       applicationId,
       fileName: storedFileName,
@@ -1176,55 +1219,40 @@ async function uploadFile(applicationId, file, onProgress, options = {}) {
     }),
   });
 
-  if (signResult.available && !signResult.error) {
+  if (signResult.available) {
+    if (signResult.error || !signResult.data?.uploadUrl || !signResult.data?.path || !signResult.data?.sessionId) {
+      return { url: null, error: signResult.error || { message: 'Unable to start secure upload.' } };
+    }
+
     try {
       await uploadViaSignedUrl(signResult.data.uploadUrl, processedFile, onProgress);
       const completeResult = await tryApi('/uploads/complete', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: apiHeaders,
+        treat404AsUnavailable: false,
         body: JSON.stringify({
+          sessionId: signResult.data.sessionId,
           applicationId,
           fileName: storedFileName,
           fileType: processedFile.type,
+          fileSize: processedFile.size,
           filePath: signResult.data.path,
-          publicUrl: signResult.data.publicUrl,
         }),
       });
 
-      if (completeResult.available && completeResult.error) {
-        return { url: null, error: completeResult.error };
+      if (!completeResult.available) {
+        return { url: null, error: { message: 'Secure upload completion service is unavailable.' } };
       }
+      if (completeResult.error) return { url: null, error: completeResult.error };
 
-      return { url: signResult.data.publicUrl, error: null };
+      return { url: null, error: null };
     } catch (err) {
       return { url: null, error: err || { message: 'Upload failed.' } };
     }
   }
 
-  const sb = getSupabaseClient();
-
-  if (sb) {
-    const uniquePart = (typeof crypto !== 'undefined' && crypto.randomUUID)
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const path = `${applicationId}/${uniquePart}-${storedFileName}`;
-    const { data, error } = await sb.storage
-      .from('applications')
-      .upload(path, processedFile, { cacheControl: '3600', upsert: false });
-
-    if (error) return { url: null, error };
-
-    const { data: urlData } = sb.storage.from('applications').getPublicUrl(data.path);
-
-    // Record in uploaded_files table
-    await sb.from('uploaded_files').insert({
-      application_id: applicationId,
-      file_name:      storedFileName,
-      file_url:       urlData.publicUrl,
-      file_type:      processedFile.type,
-    });
-
-    return { url: urlData.publicUrl, error: null };
+  if (getSupabaseClient()) {
+    return { url: null, error: { message: 'Secure upload service is unavailable. Please try again later.' } };
   }
 
   // Demo: simulate upload with a fake delay and data-URL

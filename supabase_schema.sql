@@ -22,6 +22,9 @@ create table if not exists public.applications (
 
 alter table public.applications add column if not exists fee_amount numeric(12,2);
 alter table public.applications add column if not exists fee_category text;
+alter table public.applications add column if not exists updated_at timestamptz not null default now();
+alter table public.applications add column if not exists access_token_hash text
+  check (access_token_hash is null or access_token_hash ~ '^[0-9a-f]{64}$');
 
 -- Existing databases may still have an older status CHECK constraint that
 -- does not include seminar_scheduled. Recreate it with the latest values.
@@ -66,8 +69,31 @@ create table if not exists public.uploaded_files (
   created_at     timestamptz not null default now()
 );
 
+alter table public.uploaded_files alter column file_url drop not null;
+alter table public.uploaded_files add column if not exists storage_path text;
+alter table public.uploaded_files add column if not exists file_size bigint
+  check (file_size is null or file_size > 0);
+
 create index if not exists idx_uploaded_files_application_id
   on public.uploaded_files (application_id);
+
+-- ── Table: upload_sessions ─────────────────────────────────
+-- Short-lived, server-owned upload bindings. Browser roles have no direct access.
+create table if not exists public.upload_sessions (
+  id             uuid        primary key default gen_random_uuid(),
+  application_id uuid        not null references public.applications(id) on delete cascade,
+  storage_path   text        not null unique,
+  file_name      text        not null,
+  file_type      text        not null,
+  file_size      bigint      not null check (file_size > 0 and file_size <= 10485760),
+  status         text        not null default 'pending'
+                               check (status in ('pending','completed','expired')),
+  created_at     timestamptz not null default now(),
+  completed_at   timestamptz
+);
+
+create index if not exists idx_upload_sessions_application_id
+  on public.upload_sessions (application_id, created_at desc);
 
 -- ── Table: feedback ──────────────────────────────────────────
 create table if not exists public.feedback (
@@ -156,173 +182,194 @@ create table if not exists public.logs (
 create index if not exists idx_logs_created_at
   on public.logs (created_at desc);
 
+-- ── Table: staff_members ────────────────────────────────────
+-- Explicit allow-list. Provision a user after creating the Supabase Auth account:
+-- insert into public.staff_members (user_id, email)
+-- select id, email from auth.users where email = 'staff@example.com';
+create table if not exists public.staff_members (
+  user_id    uuid        primary key references auth.users(id) on delete cascade,
+  email      text        not null unique,
+  active     boolean     not null default true,
+  created_at timestamptz not null default now()
+);
+
+create or replace function public.is_staff()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.staff_members
+    where user_id = auth.uid()
+      and active
+  );
+$$;
+
+revoke all on function public.is_staff() from public;
+grant execute on function public.is_staff() to authenticated;
+
 -- ============================================================
 -- Row-Level Security (RLS)
 -- ============================================================
 
-alter table public.applications        enable row level security;
-alter table public.application_details enable row level security;
-alter table public.uploaded_files      enable row level security;
-alter table public.feedback            enable row level security;
-alter table public.report_complaints  enable row level security;
-alter table public.service_types       enable row level security;
-alter table public.logs             enable row level security;
+alter table public.applications          enable row level security;
+alter table public.application_details  enable row level security;
+alter table public.uploaded_files       enable row level security;
+alter table public.feedback              enable row level security;
+alter table public.report_complaints     enable row level security;
+alter table public.seminars              enable row level security;
+alter table public.seminar_attendees     enable row level security;
+alter table public.service_types         enable row level security;
+alter table public.logs                   enable row level security;
+alter table public.staff_members          enable row level security;
+alter table public.upload_sessions        enable row level security;
 
--- ── Clients: can INSERT and read their own application by reference number ──
+revoke all on table
+  public.applications,
+  public.application_details,
+  public.uploaded_files,
+  public.feedback,
+  public.report_complaints,
+  public.seminars,
+  public.seminar_attendees,
+  public.service_types,
+  public.logs,
+  public.staff_members,
+  public.upload_sessions
+from anon, authenticated;
 
--- Anon / public can insert a new application
+grant select on public.service_types to anon;
+grant insert on public.report_complaints to anon;
+
+grant select, insert, update, delete on
+  public.applications,
+  public.application_details,
+  public.uploaded_files,
+  public.feedback,
+  public.report_complaints,
+  public.seminars,
+  public.seminar_attendees,
+  public.service_types,
+  public.logs
+to authenticated;
+
+grant select on public.staff_members to authenticated;
+
 drop policy if exists "public_insert_applications" on public.applications;
-create policy "public_insert_applications"
-  on public.applications for insert
-  with check (true);
-
--- Anon / public can insert application_details
 drop policy if exists "public_insert_application_details" on public.application_details;
-create policy "public_insert_application_details"
-  on public.application_details for insert
-  with check (true);
-
--- Anon / public can insert uploaded_files
 drop policy if exists "public_insert_uploaded_files" on public.uploaded_files;
-create policy "public_insert_uploaded_files"
-  on public.uploaded_files for insert
-  with check (true);
-
--- Anon / public can read a single application row (for status tracking)
--- They must supply the reference_number via the query; the policy allows it.
 drop policy if exists "public_select_own_application" on public.applications;
-create policy "public_select_own_application"
-  on public.applications for select
-  using (true);   -- further restricted in the app by the reference_number filter
-
 drop policy if exists "public_select_application_details" on public.application_details;
-create policy "public_select_application_details"
-  on public.application_details for select
-  using (true);
-
 drop policy if exists "public_select_feedback" on public.feedback;
-create policy "public_select_feedback"
-  on public.feedback for select
-  using (true);
-
 drop policy if exists "public_insert_report_complaints" on public.report_complaints;
-create policy "public_insert_report_complaints"
+drop policy if exists "public_select_report_complaints" on public.report_complaints;
+drop policy if exists "public_select_seminars" on public.seminars;
+drop policy if exists "public_select_seminar_attendees" on public.seminar_attendees;
+drop policy if exists "public_select_service_types" on public.service_types;
+drop policy if exists "admin_all_applications" on public.applications;
+drop policy if exists "admin_all_application_details" on public.application_details;
+drop policy if exists "admin_all_uploaded_files" on public.uploaded_files;
+drop policy if exists "admin_all_feedback" on public.feedback;
+drop policy if exists "admin_all_report_complaints" on public.report_complaints;
+drop policy if exists "admin_all_seminars" on public.seminars;
+drop policy if exists "admin_all_seminar_attendees" on public.seminar_attendees;
+drop policy if exists "admin_all_service_types" on public.service_types;
+drop policy if exists "admin_all_logs" on public.logs;
+
+create policy "anon_insert_report_complaints"
   on public.report_complaints for insert
+  to anon
   with check (true);
 
-drop policy if exists "public_select_report_complaints" on public.report_complaints;
-create policy "public_select_report_complaints"
-  on public.report_complaints for select
-  using (true);
-
-drop policy if exists "public_select_seminars" on public.seminars;
-create policy "public_select_seminars"
-  on public.seminars for select
-  using (true);
-
-drop policy if exists "public_select_seminar_attendees" on public.seminar_attendees;
-create policy "public_select_seminar_attendees"
-  on public.seminar_attendees for select
-  using (true);
-
--- Public can read service definitions to render the latest details.
-drop policy if exists "public_select_service_types" on public.service_types;
-create policy "public_select_service_types"
+create policy "anon_select_service_types"
   on public.service_types for select
+  to anon
   using (true);
 
--- ── Admins: full access via Supabase Auth (authenticated role) ──
-
-drop policy if exists "admin_all_applications" on public.applications;
-create policy "admin_all_applications"
+create policy "staff_all_applications"
   on public.applications for all
   to authenticated
-  using (true)
-  with check (true);
+  using (public.is_staff())
+  with check (public.is_staff());
 
-drop policy if exists "admin_all_application_details" on public.application_details;
-create policy "admin_all_application_details"
+create policy "staff_all_application_details"
   on public.application_details for all
   to authenticated
-  using (true)
-  with check (true);
+  using (public.is_staff())
+  with check (public.is_staff());
 
-drop policy if exists "admin_all_uploaded_files" on public.uploaded_files;
-create policy "admin_all_uploaded_files"
+create policy "staff_all_uploaded_files"
   on public.uploaded_files for all
   to authenticated
-  using (true)
-  with check (true);
+  using (public.is_staff())
+  with check (public.is_staff());
 
-drop policy if exists "admin_all_feedback" on public.feedback;
-create policy "admin_all_feedback"
+create policy "staff_all_feedback"
   on public.feedback for all
   to authenticated
-  using (true)
-  with check (true);
+  using (public.is_staff())
+  with check (public.is_staff());
 
-drop policy if exists "admin_all_report_complaints" on public.report_complaints;
-create policy "admin_all_report_complaints"
+create policy "staff_all_report_complaints"
   on public.report_complaints for all
   to authenticated
-  using (true)
-  with check (true);
+  using (public.is_staff())
+  with check (public.is_staff());
 
-drop policy if exists "admin_all_seminars" on public.seminars;
-create policy "admin_all_seminars"
+create policy "staff_all_seminars"
   on public.seminars for all
   to authenticated
-  using (true)
-  with check (true);
+  using (public.is_staff())
+  with check (public.is_staff());
 
-drop policy if exists "admin_all_seminar_attendees" on public.seminar_attendees;
-create policy "admin_all_seminar_attendees"
+create policy "staff_all_seminar_attendees"
   on public.seminar_attendees for all
   to authenticated
-  using (true)
-  with check (true);
+  using (public.is_staff())
+  with check (public.is_staff());
 
-drop policy if exists "admin_all_service_types" on public.service_types;
-create policy "admin_all_service_types"
+create policy "staff_all_service_types"
   on public.service_types for all
   to authenticated
-  using (true)
-  with check (true);
+  using (public.is_staff())
+  with check (public.is_staff());
 
-drop policy if exists "admin_all_logs" on public.logs;
-create policy "admin_all_logs"
+create policy "staff_all_logs"
   on public.logs for all
   to authenticated
-  using (true)
-  with check (true);
+  using (public.is_staff())
+  with check (public.is_staff());
+
+create policy "staff_members_select"
+  on public.staff_members for select
+  to authenticated
+  using (user_id = auth.uid() or public.is_staff());
+
+-- upload_sessions is intentionally policy-free: only the service-role API may use it.
 
 -- ============================================================
 -- Storage Bucket
--- Run the following SQL in the Supabase SQL Editor to create
--- the storage bucket and its access policies.
+--
+-- On a database that already has a PUBLIC 'applications' bucket, the flip
+-- below breaks every previously issued object URL. Re-point each existing
+-- uploaded_files.storage_path before or right after running it. Object data is
+-- not migrated here because SQL cannot copy binaries between buckets.
 -- ============================================================
 
--- Create the bucket (idempotent)
 insert into storage.buckets (id, name, public)
-values ('applications', 'applications', true)
-on conflict (id) do nothing;
+values ('applications', 'applications', false)
+on conflict (id) do update set public = false;
 
--- Allow public uploads to the applications bucket
 drop policy if exists "public_upload_applications" on storage.objects;
-create policy "public_upload_applications"
-  on storage.objects for insert
-  with check (bucket_id = 'applications');
-
--- Allow public reads (for file previews / download links)
 drop policy if exists "public_read_applications" on storage.objects;
-create policy "public_read_applications"
-  on storage.objects for select
-  using (bucket_id = 'applications');
-
--- Admins can manage all files
 drop policy if exists "admin_all_storage" on storage.objects;
-create policy "admin_all_storage"
+drop policy if exists "staff_all_application_storage" on storage.objects;
+
+create policy "staff_all_application_storage"
   on storage.objects for all
   to authenticated
-  using (bucket_id = 'applications')
-  with check (bucket_id = 'applications');
+  using (bucket_id = 'applications' and public.is_staff())
+  with check (bucket_id = 'applications' and public.is_staff());

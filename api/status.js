@@ -1,5 +1,7 @@
 const { getServerClient } = require('./_lib/supabase');
 const { sendJson, methodNotAllowed, readString } = require('./_lib/http');
+const { authorizeApplicationAccess } = require('./_lib/auth');
+const { createSignedUrlMap, projectApplicationStatus } = require('./_lib/status');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'GET') {
@@ -17,23 +19,37 @@ module.exports = async function handler(req, res) {
     const sb = getServerClient();
     const { data, error } = await sb
       .from('applications')
-      .select('*, application_details(*), uploaded_files(*), feedback(*)')
+      .select('id, reference_number, applicant_name, application_type, fee_amount, fee_category, status, created_at, updated_at, access_token_hash, application_details(id, application_id, field_name, field_value), uploaded_files(id, application_id, file_name, file_type, file_size, file_url, storage_path, created_at), feedback(id, application_id, message, created_at), seminars(id, application_id, seminar_type, scheduled_at, location, notes)')
       .eq('reference_number', reference)
-      .single();
+      .maybeSingle();
 
-    if (error || !data) {
+    if (error) {
+      sendJson(res, 500, { error: { message: 'Unable to retrieve application status.' } });
+      return;
+    }
+    if (!data) {
       sendJson(res, 404, { error: { message: 'Application not found.' } });
       return;
     }
 
-    const normalized = {
-      ...data,
-      files: Array.isArray(data.uploaded_files) ? data.uploaded_files : [],
-      feedback: Array.isArray(data.feedback) ? data.feedback : [],
-    };
+    const access = await authorizeApplicationAccess(sb, req, data);
+    if (!access) {
+      sendJson(res, 404, { error: { message: 'Application not found.' } });
+      return;
+    }
+
+    const files = Array.isArray(data.uploaded_files) ? data.uploaded_files : [];
+    const signedUrlsById = await createSignedUrlMap(sb, files);
+    const normalized = projectApplicationStatus({
+      application: data,
+      details: data.application_details,
+      files,
+      feedback: data.feedback,
+      seminars: data.seminars,
+    }, signedUrlsById);
 
     sendJson(res, 200, { data: normalized });
   } catch (error) {
-    sendJson(res, 500, { error: { message: error.message || 'Internal server error.' } });
+    sendJson(res, 500, { error: { message: 'Unable to retrieve application status.' } });
   }
 };

@@ -53,9 +53,20 @@
             placeholder="e.g., RHU-20260505-0001"
             required
           />
-          <small class="form-hint">You received this when you submitted your application.</small>
-        </div>
-        <button type="submit" class="btn btn-primary">Find Application</button>
+           <small class="form-hint">You received this when you submitted your application.</small>
+         </div>
+         <div class="form-group">
+           <label for="access-token-input">Access Token</label>
+           <input
+             type="password"
+             id="access-token-input"
+             class="form-control"
+             placeholder="Paste the token from your submission receipt"
+             autocomplete="off"
+           />
+           <small class="form-hint">Required for applications submitted after the security update. The token is kept in this browser.</small>
+         </div>
+         <button type="submit" class="btn btn-primary">Find Application</button>
       </form>
 
       <div id="lookup-error" class="alert alert-danger" style="display: none; margin-top: 1rem;"></div>
@@ -137,10 +148,11 @@
 <script type="module">
   import { fetchByReferenceNumber, uploadFile } from './js/db.js';
   import { getApplicationTypeById, initServiceTypes } from './js/data.js';
-  import { fileIcon, formatFileSize } from './js/utils.js';
+  import { escapeHtml, fileIcon, formatFileSize } from './js/utils.js';
 
   const lookupForm = document.getElementById('lookup-form');
   const referenceInput = document.getElementById('reference-number');
+  const accessTokenInput = document.getElementById('access-token-input');
   const lookupError = document.getElementById('lookup-error');
   const lookupLoading = document.getElementById('lookup-loading');
   const appInfoSection = document.getElementById('application-info-section');
@@ -162,7 +174,8 @@
     try {
       await serviceTypesReady;
       const refNum = referenceInput.value.trim();
-      const { data, error } = await fetchByReferenceNumber(refNum);
+      const accessToken = accessTokenInput.value.trim();
+      const { data, error } = await fetchByReferenceNumber(refNum, accessToken);
 
       if (error || !data) {
         throw new Error('Application not found. Please check your reference number.');
@@ -372,13 +385,16 @@
     let html = '<ul class="file-list">';
     
     files.forEach(file => {
-      html += `
-        <li>
-          <a href="${file.file_url}" target="_blank" rel="noopener noreferrer">
-            📄 ${file.file_name}
-          </a>
-        </li>
-      `;
+      const name = escapeHtml(file.file_name || 'Document');
+      html += file.file_url
+        ? `<li>
+            <a href="${escapeHtml(file.file_url)}" target="_blank" rel="noopener noreferrer">
+              📄 ${name}
+            </a>
+          </li>`
+        : `<li>
+            <span style="color:var(--gray-500);">📄 ${name} — Link unavailable, refresh to retry.</span>
+          </li>`;
     });
     
     html += '</ul>';
@@ -621,7 +637,6 @@
     0% { transform: rotate(0deg); }
     100% { transform: rotate(360deg); }
   }
-</style>
 </style>
 <script type="module" src="js/site.js"></script>
 </body>

@@ -168,16 +168,16 @@
 
 <script type="module">
 import { getSupabaseClient } from '../js/supabase.js';
+import { requireStaffSession, showStaffEmail } from '../js/auth.js';
 import { fetchStats, fetchApplications } from '../js/db.js';
 import { getApplicationTypeName, initServiceTypes } from '../js/data.js';
 import { escapeHtml, formatDateTime } from '../js/utils.js';
 
 // ── Auth guard ────────────────────────────────────────────────────────────────
 (async () => {
-  const sb = getSupabaseClient();
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) { window.location.href = 'login.html'; return; }
-  document.getElementById('admin-email').textContent = session.user.email;
+  const auth = await requireStaffSession();
+  if (!auth) return;
+  showStaffEmail(auth.email);
 
   await initServiceTypes();
   loadDashboard();

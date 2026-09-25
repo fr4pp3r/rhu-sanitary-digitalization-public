@@ -1,15 +1,7 @@
-const { getServerClient, sanitizeFileName } = require('../_lib/supabase');
-const { sendJson, methodNotAllowed, readString } = require('../_lib/http');
-
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const ALLOWED_MIME_TYPES = new Set([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-]);
+const { getServerClient } = require('../_lib/supabase');
+const { sendJson, methodNotAllowed } = require('../_lib/http');
+const { authorizeApplicationAccess } = require('../_lib/auth');
+const { createUploadPath, normalizeUploadMetadata } = require('../_lib/uploads');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -17,63 +9,82 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const applicationId = readString(req.body?.applicationId);
-  const fileName = sanitizeFileName(readString(req.body?.fileName));
-  const fileType = readString(req.body?.fileType).toLowerCase();
-  const fileSize = Number(req.body?.fileSize || 0);
-
-  if (!applicationId || !fileName || !fileType) {
-    sendJson(res, 400, { error: { message: 'Missing required upload fields.' } });
+  const metadata = normalizeUploadMetadata(req.body || {});
+  if (!metadata.valid) {
+    sendJson(res, 400, { error: { message: 'Invalid upload metadata.' } });
     return;
   }
 
-  if (!ALLOWED_MIME_TYPES.has(fileType)) {
-    sendJson(res, 400, { error: { message: 'Unsupported file type.' } });
-    return;
-  }
-
-  if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > MAX_FILE_BYTES) {
-    sendJson(res, 400, { error: { message: 'File size exceeds the 10 MB limit.' } });
-    return;
-  }
+  const { applicationId, fileName, fileType, fileSize } = metadata.value;
 
   try {
     const sb = getServerClient();
-
     const { data: appRow, error: appError } = await sb
       .from('applications')
-      .select('id')
+      .select('id, access_token_hash')
       .eq('id', applicationId)
-      .single();
+      .maybeSingle();
 
-    if (appError || !appRow) {
+    if (appError) {
+      sendJson(res, 500, { error: { message: 'Unable to authorize upload.' } });
+      return;
+    }
+    if (!appRow) {
       sendJson(res, 404, { error: { message: 'Application not found.' } });
       return;
     }
 
-    const path = `${applicationId}/${Date.now()}-${fileName}`;
-    const { data, error } = await sb.storage.from('applications').createSignedUploadUrl(path);
-
-    if (error || !data) {
-      sendJson(res, 500, { error: { message: error?.message || 'Could not create upload URL.' } });
+    const access = await authorizeApplicationAccess(sb, req, appRow);
+    if (!access) {
+      sendJson(res, 404, { error: { message: 'Application not found.' } });
       return;
     }
 
-    const supabaseUrl = process.env.SUPABASE_URL;
-    const uploadUrl = data.signedUrl.startsWith('http')
-      ? data.signedUrl
-      : `${supabaseUrl}/storage/v1${data.signedUrl}`;
-    const { data: publicData } = sb.storage.from('applications').getPublicUrl(path);
+    const path = createUploadPath(metadata.value);
+    if (!path) {
+      sendJson(res, 400, { error: { message: 'Invalid upload metadata.' } });
+      return;
+    }
+
+    const { data: uploadData, error: uploadError } = await sb.storage
+      .from('applications')
+      .createSignedUploadUrl(path);
+
+    if (uploadError || !uploadData) {
+      sendJson(res, 500, { error: { message: 'Unable to create upload URL.' } });
+      return;
+    }
+
+    const { data: session, error: sessionError } = await sb
+      .from('upload_sessions')
+      .insert({
+        application_id: applicationId,
+        storage_path: path,
+        file_name: fileName,
+        file_type: fileType,
+        file_size: fileSize,
+      })
+      .select('id, storage_path')
+      .single();
+
+    if (sessionError || !session) {
+      sendJson(res, 500, { error: { message: 'Unable to create upload session.' } });
+      return;
+    }
+
+    const signedUploadUrl = uploadData.signedUrl.startsWith('http')
+      ? uploadData.signedUrl
+      : `${process.env.SUPABASE_URL}/storage/v1${uploadData.signedUrl}`;
 
     sendJson(res, 200, {
       data: {
-        path,
-        uploadUrl,
-        token: data.token,
-        publicUrl: publicData.publicUrl,
+        sessionId: session.id,
+        path: session.storage_path,
+        uploadUrl: signedUploadUrl,
+        token: uploadData.token,
       },
     });
   } catch (error) {
-    sendJson(res, 500, { error: { message: error.message || 'Internal server error.' } });
+    sendJson(res, 500, { error: { message: 'Unable to create upload URL.' } });
   }
 };

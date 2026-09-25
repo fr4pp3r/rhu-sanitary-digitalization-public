@@ -1,31 +1,54 @@
-// Vercel serverless function for secure public action logging
-// This runs only on the server, so we can safely use the Supabase service‑role key.
+const { getServerClient } = require('./_lib/supabase');
+const { sendJson, methodNotAllowed, readString } = require('./_lib/http');
 
-import { createClient } from '@supabase/supabase-js';
+const ACTION_PATTERN = /^[a-zA-Z0-9_.:-]{1,80}$/;
 
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY // privileged key, never exposed to the browser
-);
+function sanitizeDetails(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
 
-export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method Not Allowed' });
+  const details = {};
+  for (const [key, rawValue] of Object.entries(value).slice(0, 20)) {
+    const safeKey = readString(key).slice(0, 80);
+    if (!safeKey) continue;
+    if (rawValue === null || ['string', 'number', 'boolean'].includes(typeof rawValue)) {
+      details[safeKey] = typeof rawValue === 'string' ? rawValue.slice(0, 500) : rawValue;
+    }
   }
-
-  const { action, applicantName, referenceNumber, details } = req.body;
-  const payload = {
-    actor_type: 'applicant',
-    actor_identifier: applicantName,
-    reference_number: referenceNumber,
-    action,
-    details,
-  };
-
-  const { error } = await supabase.from('logs').insert(payload);
-  if (error) {
-    console.error('log insert error', error);
-    return res.status(500).json({ error: error.message });
-  }
-  return res.status(200).json({ success: true });
+  return details;
 }
+
+module.exports = async function handler(req, res) {
+  if (req.method !== 'POST') {
+    methodNotAllowed(res, ['POST']);
+    return;
+  }
+
+  const action = readString(req.body?.action);
+  const applicantName = readString(req.body?.applicantName).slice(0, 120);
+  const referenceNumber = readString(req.body?.referenceNumber).toUpperCase().slice(0, 64);
+
+  if (!ACTION_PATTERN.test(action)) {
+    sendJson(res, 400, { error: { message: 'Invalid log action.' } });
+    return;
+  }
+
+  try {
+    const sb = getServerClient();
+    const { error } = await sb.from('logs').insert({
+      actor_type: 'applicant',
+      actor_identifier: applicantName || 'anonymous',
+      reference_number: referenceNumber || null,
+      action,
+      details: sanitizeDetails(req.body?.details),
+    });
+
+    if (error) {
+      sendJson(res, 500, { error: { message: 'Unable to record action.' } });
+      return;
+    }
+
+    sendJson(res, 200, { success: true });
+  } catch (error) {
+    sendJson(res, 500, { error: { message: 'Unable to record action.' } });
+  }
+};

@@ -153,6 +153,7 @@
 
 <script type="module">
 import { getSupabaseClient } from '../js/supabase.js';
+import { requireStaffSession, showStaffEmail } from '../js/auth.js';
 import { createSeminar, fetchSeminars, fetchSeminarAttendees, addSeminarAttendee, updateSeminarAttendeeStatus, fetchApplications } from '../js/db.js';
 import { escapeHtml, formatDateTime, showToast } from '../js/utils.js';
 import { canApplicationAttendSeminar, getAttendanceBadgeClass, summarizeAttendance } from '../js/seminars.js';
@@ -160,10 +161,10 @@ import { canApplicationAttendSeminar, getAttendanceBadgeClass, summarizeAttendan
 let selectedSeminar = null;
 
 (async () => {
-  const sb = getSupabaseClient();
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) { window.location.href = 'login.html'; return; }
-  document.getElementById('admin-email').textContent = session.user.email;
+  const auth = await requireStaffSession();
+  if (!auth) return;
+  showStaffEmail(auth.email);
+
   await loadSeminars();
 })();
 

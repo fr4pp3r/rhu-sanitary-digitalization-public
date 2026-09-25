@@ -200,7 +200,8 @@
 
 <script type="module">
 import { getSupabaseClient } from '../js/supabase.js';
-import { fetchApplicationById, updateApplicationStatus, addFeedback, deleteApplicationFile, deleteApplication, scheduleSeminar } from '../js/db.js';
+import { requireStaffSession, showStaffEmail } from '../js/auth.js';
+import { fetchApplicationById, fetchByReferenceNumber, updateApplicationStatus, addFeedback, deleteApplicationFile, deleteApplication, scheduleSeminar } from '../js/db.js';
 import { getApplicationTypeById, getApplicationTypeName, initServiceTypes } from '../js/data.js';
 import { getQueryParam, escapeHtml, formatDateTime, showToast } from '../js/utils.js';
 import { describeFee } from '../js/fees.js';
@@ -210,10 +211,10 @@ let currentApp = null;
 
 // ── Auth guard ────────────────────────────────────────────────────────────────
 (async () => {
-  const sb = getSupabaseClient();
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) { window.location.href = 'login.html'; return; }
-  document.getElementById('admin-email').textContent = session.user.email;
+  const auth = await requireStaffSession();
+  if (!auth) return;
+  showStaffEmail(auth.email);
+
   await initServiceTypes();
 
   const id = getQueryParam('id');
@@ -329,16 +330,16 @@ function renderApplication(app) {
   if (files.length > 0) {
     filesEl.innerHTML = files.map(f => {
       const name = f.file_name || (f.file && f.file.name) || 'Document';
-      const url  = f.file_url  || f.url  || null;
       const encodedFileData = encodeURIComponent(JSON.stringify({
         id: f.id || null,
         file_name: f.file_name || null,
         file_url: f.file_url || f.url || null,
+        storage_path: f.storage_path || null,
       }));
       return `<div class="file-item" style="margin-bottom:.5rem;">
         <span class="file-icon">📄</span>
         <span class="file-name">${escapeHtml(name)}</span>
-        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline" style="flex-shrink:0;">View</a>` : ''}
+        <button class="btn btn-sm btn-outline btn-view-file" data-file="${encodedFileData}" style="flex-shrink:0;">View</button>
         <button class="btn btn-sm btn-danger btn-delete-file" data-file="${encodedFileData}" style="flex-shrink:0;">Delete</button>
       </div>`;
     }).join('');
@@ -459,6 +460,42 @@ document.getElementById('btn-schedule-seminar').addEventListener('click', async 
   document.getElementById('seminar-location').value = '';
   document.getElementById('seminar-notes').value = '';
   showToast('Seminar scheduled. The applicant will be notified through the status page.', 'success');
+});
+
+// ── View file (mints a short-lived signed URL on demand) ──────────────────────
+document.getElementById('uploaded-files').addEventListener('click', async event => {
+  const btn = event.target.closest('.btn-view-file');
+  if (!btn || !currentApp) return;
+
+  let fileRecord;
+  try {
+    fileRecord = JSON.parse(decodeURIComponent(btn.dataset.file || ''));
+  } catch {
+    showToast('Could not read file information.', 'danger');
+    return;
+  }
+
+  const inlineUrl = fileRecord.file_url;
+  if (inlineUrl && inlineUrl.startsWith('data:')) {
+    window.open(inlineUrl, '_blank', 'noopener');
+    return;
+  }
+
+  const { data, error } = await fetchByReferenceNumber(currentApp.reference_number);
+  if (error) {
+    showToast('Could not retrieve a link for this document.', 'danger');
+    return;
+  }
+
+  const signed = (data?.uploaded_files || data?.files || [])
+    .find(row => fileRecord.id ? String(row.id) === String(fileRecord.id) : row.file_name === fileRecord.file_name);
+
+  if (!signed?.file_url) {
+    showToast('Link unavailable — refresh to retry.', 'danger');
+    return;
+  }
+
+  window.open(signed.file_url, '_blank', 'noopener');
 });
 
 // ── Delete file ──────────────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 const { getServerClient, createReferenceNumber } = require('./_lib/supabase');
 const { sendJson, methodNotAllowed, readString } = require('./_lib/http');
+const { createApplicantToken, hashApplicantToken } = require('./_lib/auth');
 
 const CATEGORY_FEE_SERVICE_IDS = new Set([
   'health_card_non_food_handlers_green',
@@ -151,6 +152,8 @@ module.exports = async function handler(req, res) {
       return;
     }
 
+    const applicantAccessToken = createApplicantToken();
+    const accessTokenHash = hashApplicantToken(applicantAccessToken);
     let appRow = null;
     let insertError = null;
 
@@ -166,8 +169,9 @@ module.exports = async function handler(req, res) {
           fee_amount: feeSnapshot.amount,
           fee_category: feeSnapshot.category,
           status: 'pending',
+          access_token_hash: accessTokenHash,
         })
-        .select()
+        .select('id, reference_number, applicant_name, application_type, fee_amount, fee_category, status, created_at, updated_at')
         .single();
 
       if (!error) {
@@ -181,7 +185,7 @@ module.exports = async function handler(req, res) {
     }
 
     if (insertError || !appRow) {
-      sendJson(res, 500, { error: { message: insertError?.message || 'Failed to create application.' } });
+      sendJson(res, 500, { error: { message: 'Failed to create application.' } });
       return;
     }
 
@@ -194,13 +198,18 @@ module.exports = async function handler(req, res) {
     if (detailRows.length > 0) {
       const { error: detailsError } = await sb.from('application_details').insert(detailRows);
       if (detailsError) {
-        sendJson(res, 500, { error: { message: detailsError.message } });
+        sendJson(res, 500, { error: { message: 'Failed to save application details.' } });
         return;
       }
     }
 
-    sendJson(res, 200, { data: appRow });
+    sendJson(res, 200, {
+      data: {
+        ...appRow,
+        access_token: applicantAccessToken,
+      },
+    });
   } catch (error) {
-    sendJson(res, 500, { error: { message: error.message || 'Internal server error.' } });
+    sendJson(res, 500, { error: { message: 'Internal server error.' } });
   }
 };
