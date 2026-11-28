@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Apply for sanitary and health-related permits online">
   <title>Apply – NARRA MUNICIPAL HEALTH OFFICE Services Portal</title>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
@@ -10,9 +11,12 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
+<!-- Skip to content link for keyboard users -->
+<a href="#main-content" class="sr-only" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;">Skip to main content</a>
+
 <!-- ── Header ── -->
-<header class="site-header">
-  <nav class="navbar">
+<header class="site-header" role="banner">
+  <nav class="navbar" aria-label="Main navigation">
     <a href="index.html" class="navbar-brand">
       <img src="assets/logo/Narra-Logo.png" alt="NARRA Logo" class="logo-img" />
       <span>NARRA MUNICIPAL HEALTH OFFICE</span>
@@ -30,56 +34,58 @@
 </header>
 
 <!-- ── Page Title (filled by JS) ── -->
-<section class="page-hero" id="page-hero">
+<section class="page-hero" id="page-hero" aria-labelledby="page-title">
   <h1 id="page-title">Application Form</h1>
   <p id="page-subtitle">Fill in the required information and upload the necessary documents.</p>
 </section>
 
-<section class="container" id="service-overview" style="padding-top:1rem;"></section>
+<section class="container" id="service-overview" style="padding-top:1rem;" aria-labelledby="overview-heading">
+  <h2 id="overview-heading" class="sr-only">Service Overview</h2>
+</section>
 
-<main class="container" style="padding-top:1.5rem; padding-bottom:2rem;">
+<main class="container" id="main-content" tabindex="-1" style="padding-top:1.5rem; padding-bottom:2rem;">
 
   <!-- Step indicator -->
-  <div class="steps" id="steps">
-    <div class="step active"  id="step-1">
-      <div class="step-circle">1</div>
+  <div class="steps" id="steps" role="navigation" aria-label="Application steps">
+    <div class="step active"  id="step-1" aria-current="step">
+      <div class="step-circle" aria-hidden="true">1</div>
       <div class="step-label">Your Info</div>
     </div>
     <div class="step" id="step-2">
-      <div class="step-circle">2</div>
+      <div class="step-circle" aria-hidden="true">2</div>
       <div class="step-label">Service Details</div>
     </div>
     <div class="step" id="step-3">
-      <div class="step-circle">3</div>
+      <div class="step-circle" aria-hidden="true">3</div>
       <div class="step-label">Upload Files</div>
     </div>
     <div class="step" id="step-4">
-      <div class="step-circle">4</div>
+      <div class="step-circle" aria-hidden="true">4</div>
       <div class="step-label">Submit</div>
     </div>
   </div>
 
   <!-- Alert area -->
-  <div id="form-alert" class="hidden"></div>
+  <div id="form-alert" class="hidden" aria-live="assertive"></div>
 
   <!-- STEP 1: Applicant Info -->
-  <div id="panel-1">
+  <div id="panel-1" role="tabpanel" aria-labelledby="step-1">
     <form id="form-applicant" novalidate>
       <div class="form-section">
         <div class="form-section-title">👤 Applicant Information</div>
 
         <div class="form-row">
           <div class="form-group">
-            <label for="applicant_name">Full Name <span class="required">*</span></label>
+            <label for="applicant_name">Full Name <span class="required" aria-label="required">*</span></label>
             <input type="text" id="applicant_name" name="applicant_name" class="form-control"
-                   placeholder="e.g. Juan Dela Cruz" required autocomplete="name" />
-            <div class="form-error" id="err-applicant_name">Please enter your full name.</div>
+                   placeholder="e.g. Juan Dela Cruz" required autocomplete="name" aria-required="true" />
+            <div class="form-error" id="err-applicant_name" role="alert">Please enter your full name.</div>
           </div>
           <div class="form-group">
-            <label for="contact_number">Contact Number <span class="required">*</span></label>
+            <label for="contact_number">Contact Number <span class="required" aria-label="required">*</span></label>
             <input type="tel" id="contact_number" name="contact_number" class="form-control"
-                   placeholder="e.g. 09171234567" required autocomplete="tel" />
-            <div class="form-error" id="err-contact_number">Please enter your contact number.</div>
+                   placeholder="e.g. 09171234567" required autocomplete="tel" aria-required="true" />
+            <div class="form-error" id="err-contact_number" role="alert">Please enter your contact number.</div>
           </div>
         </div>
 
@@ -90,55 +96,55 @@
                    placeholder="optional" autocomplete="email" />
           </div>
           <div class="form-group">
-            <label for="home_address">Home Address <span class="required">*</span></label>
+            <label for="home_address">Home Address <span class="required" aria-label="required">*</span></label>
             <input type="text" id="home_address" name="home_address" class="form-control"
-                   placeholder="Street, Barangay, Municipality" required />
-            <div class="form-error" id="err-home_address">Please enter your home address.</div>
+                   placeholder="Street, Barangay, Municipality" required aria-required="true" />
+            <div class="form-error" id="err-home_address" role="alert">Please enter your home address.</div>
           </div>
         </div>
       </div>
 
       <div style="display:flex; justify-content:flex-end;">
-        <button type="submit" class="btn btn-primary">Next: Business Info →</button>
+        <button type="submit" class="btn btn-primary" aria-label="Proceed to business information">Next: Business Info →</button>
       </div>
     </form>
   </div>
 
   <!-- STEP 2: Business / Application-specific fields (rendered by JS) -->
-  <div id="panel-2" class="hidden">
+  <div id="panel-2" class="hidden" role="tabpanel" aria-labelledby="step-2">
     <div class="form-section">
       <div class="form-section-title" id="dynamic-section-title">📋 Application Details</div>
       <div id="dynamic-fields"></div>
     </div>
     <div style="display:flex; justify-content:space-between;">
-      <button class="btn btn-outline" id="btn-back-1">← Back</button>
-      <button class="btn btn-primary" id="btn-next-2">Next: Upload Files →</button>
+      <button class="btn btn-outline" id="btn-back-1" aria-label="Go back to applicant information">← Back</button>
+      <button class="btn btn-primary" id="btn-next-2" aria-label="Proceed to document uploads">Next: Upload Files →</button>
     </div>
   </div>
 
   <!-- STEP 3: File Uploads -->
-  <div id="panel-3" class="hidden">
+  <div id="panel-3" class="hidden" role="tabpanel" aria-labelledby="step-3">
     <div class="form-section">
       <div class="form-section-title">📎 Required Documents</div>
       <div id="file-upload-area"></div>
     </div>
     <div style="display:flex; justify-content:space-between;">
-      <button class="btn btn-outline" id="btn-back-2">← Back</button>
-      <button class="btn btn-primary" id="btn-next-3">Next: Review & Submit →</button>
+      <button class="btn btn-outline" id="btn-back-2" aria-label="Go back to application details">← Back</button>
+      <button class="btn btn-primary" id="btn-next-3" aria-label="Proceed to review and submit">Next: Review & Submit →</button>
     </div>
   </div>
 
   <!-- STEP 4: Review & Submit -->
-  <div id="panel-4" class="hidden">
+  <div id="panel-4" class="hidden" role="tabpanel" aria-labelledby="step-4">
     <div class="form-section">
       <div class="form-section-title">🔍 Review Your Application</div>
-      <div id="review-content"></div>
+      <div id="review-content" aria-live="polite"></div>
     </div>
 
     <!-- Terms -->
     <div class="form-section">
       <div class="form-group" style="display:flex;align-items:flex-start;gap:.75rem;">
-        <input type="checkbox" id="agree-terms" style="margin-top:.25rem; flex-shrink:0; width:18px;height:18px; cursor:pointer;" />
+        <input type="checkbox" id="agree-terms" style="margin-top:.25rem; flex-shrink:0; width:18px;height:18px; cursor:pointer;" aria-required="true" />
         <label for="agree-terms" style="margin:0; font-weight:400; font-size:.92rem; cursor:pointer;">
           I certify that all information provided is true and correct to the best of my knowledge.
           I understand that providing false information may result in the rejection or revocation of the permit.
@@ -147,7 +153,7 @@
     </div>
 
     <div style="display:flex; justify-content:space-between; align-items:center;">
-      <button class="btn btn-outline" id="btn-back-3">← Back</button>
+      <button class="btn btn-outline" id="btn-back-3" aria-label="Go back to file uploads">← Back</button>
       <button class="btn btn-primary btn-lg" id="btn-submit" disabled>
         <span id="submit-label">Submit Application</span>
       </button>
@@ -155,25 +161,25 @@
   </div>
 
   <!-- STEP 5: Success -->
-  <div id="panel-success" class="hidden" style="text-align:center; padding: 2rem 0;">
-    <div style="font-size:4rem;">🎉</div>
+  <div id="panel-success" class="hidden" style="text-align:center; padding: 2rem 0;" role="region" aria-live="polite">
+    <div style="font-size:4rem;" aria-hidden="true">🎉</div>
     <h2 style="margin:.75rem 0 .5rem; color:var(--primary);">Application Submitted!</h2>
     <p style="color:var(--gray-600); max-width:500px; margin:0 auto 1.25rem;">
       Your application has been received. Please save your reference number below — you will need it to track your application status.
     </p>
-     <div class="ref-box" id="ref-box">
-       <p>Your Reference Number</p>
-       <div class="ref-number" id="ref-display">—</div>
+     <div class="ref-box" id="ref-box" role="region" aria-labelledby="ref-heading">
+       <p id="ref-heading">Your Reference Number</p>
+       <div class="ref-number" id="ref-display" aria-live="polite">—</div>
        <p>Keep this number for your records</p>
      </div>
-     <div class="ref-box" id="access-token-box" style="margin-top:1rem;">
-       <p>Your Access Token</p>
-       <div class="ref-number" id="access-token-display" style="font-size:1rem;word-break:break-all;">—</div>
+     <div class="ref-box" id="access-token-box" style="margin-top:1rem;" role="region" aria-labelledby="token-heading">
+       <p id="token-heading">Your Access Token</p>
+       <div class="ref-number" id="access-token-display" style="font-size:1rem;word-break:break-all;" aria-live="polite">—</div>
        <p>Keep this token private. You will need it to check status or upload additional documents.</p>
      </div>
      <div style="display:flex; justify-content:center; gap:1rem; flex-wrap:wrap; margin-top:1.5rem;">
-       <button class="btn btn-outline" id="btn-copy-ref">📋 Copy Reference Number</button>
-       <button class="btn btn-outline" id="btn-copy-token">📋 Copy Access Token</button>
+       <button class="btn btn-outline" id="btn-copy-ref" aria-label="Copy reference number to clipboard">📋 Copy Reference Number</button>
+       <button class="btn btn-outline" id="btn-copy-token" aria-label="Copy access token to clipboard">📋 Copy Access Token</button>
        <a href="status.html" class="btn btn-primary">Track Application Status</a>
        <a href="index.html" class="btn btn-accent">Submit Another Application</a>
      </div>

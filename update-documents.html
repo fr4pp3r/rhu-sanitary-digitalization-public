@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Upload additional documents for your sanitary permit application">
   <title>Add Documents – NARRA MUNICIPAL HEALTH OFFICE Services Portal</title>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
@@ -10,9 +11,12 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
+<!-- Skip to content link for keyboard users -->
+<a href="#main-content" class="sr-only" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;">Skip to main content</a>
+
 <!-- ── Header ── -->
-<header class="site-header">
-  <nav class="navbar">
+<header class="site-header" role="banner">
+  <nav class="navbar" aria-label="Main navigation">
     <a href="index.html" class="navbar-brand">
       <img src="assets/logo/Narra-Logo.png" alt="NARRA Logo" class="logo-img" />
       <span>NARRA MUNICIPAL HEALTH OFFICE</span>
@@ -30,20 +34,20 @@
 </header>
 
 <!-- ── Page Title ── -->
-<section class="page-hero">
-  <h1>Upload Additional Documents</h1>
+<section class="page-hero" aria-labelledby="hero-heading">
+  <h1 id="hero-heading">Upload Additional Documents</h1>
   <p>Add documents that were scheduled after your initial application (e.g., training proofs, lab results).</p>
 </section>
 
-<main class="container" style="padding-top: 2rem; padding-bottom: 2rem;">
+<main class="container" id="main-content" tabindex="-1" style="padding-top: 2rem; padding-bottom: 2rem;">
 
   <!-- Step 1: Lookup Application -->
-  <section id="lookup-section" class="card">
+  <section id="lookup-section" class="card" aria-labelledby="lookup-heading">
     <div class="card-body">
-      <h2>Step 1: Find Your Application</h2>
+      <h2 id="lookup-heading">Step 1: Find Your Application</h2>
       <p>Enter your reference number to access your application.</p>
 
-      <form id="lookup-form">
+      <form id="lookup-form" role="form">
         <div class="form-group">
           <label for="reference-number">Reference Number</label>
           <input 
@@ -52,6 +56,7 @@
             class="form-control"
             placeholder="e.g., RHU-20260505-0001"
             required
+            aria-required="true"
           />
            <small class="form-hint">You received this when you submitted your application.</small>
          </div>
@@ -62,40 +67,40 @@
              id="access-token-input"
              class="form-control"
              placeholder="Paste the token from your submission receipt"
-             autocomplete="off"
+             autocomplete="one-time-code"
            />
            <small class="form-hint">Required for applications submitted after the security update. The token is kept in this browser.</small>
          </div>
-         <button type="submit" class="btn btn-primary">Find Application</button>
+         <button type="submit" class="btn btn-primary" aria-label="Find application details">Find Application</button>
       </form>
 
-      <div id="lookup-error" class="alert alert-danger" style="display: none; margin-top: 1rem;"></div>
-      <div id="lookup-loading" class="spinner" style="display: none; margin-top: 1rem;"></div>
+      <div id="lookup-error" class="alert alert-danger" style="display: none; margin-top: 1rem;" role="alert" aria-live="assertive"></div>
+      <div id="lookup-loading" class="spinner" style="display: none; margin-top: 1rem;" aria-label="Searching for application" role="status"></div>
     </div>
   </section>
 
   <!-- Step 2: Display Application Info & Pending Documents -->
-  <section id="application-info-section" style="display: none;">
+  <section id="application-info-section" style="display: none;" aria-live="polite">
     <div class="card" style="margin-top: 1rem;">
       <div class="card-body">
         <h2>Application Information</h2>
 
-        <div class="info-grid">
-          <div>
-            <strong>Reference Number:</strong>
-            <p id="app-ref-number"></p>
+        <div class="info-grid" role="grid" aria-readonly="true">
+          <div role="row">
+            <strong role="columnheader">Reference Number:</strong>
+            <p id="app-ref-number" role="gridcell"></p>
           </div>
-          <div>
-            <strong>Service Type:</strong>
-            <p id="app-service-type"></p>
+          <div role="row">
+            <strong role="columnheader">Service Type:</strong>
+            <p id="app-service-type" role="gridcell"></p>
           </div>
-          <div>
-            <strong>Applicant Name:</strong>
-            <p id="app-applicant-name"></p>
+          <div role="row">
+            <strong role="columnheader">Applicant Name:</strong>
+            <p id="app-applicant-name" role="gridcell"></p>
           </div>
-          <div>
-            <strong>Current Status:</strong>
-            <p id="app-status"></p>
+          <div role="row">
+            <strong role="columnheader">Current Status:</strong>
+            <p id="app-status" role="gridcell"></p>
           </div>
         </div>
       </div>
@@ -107,17 +112,17 @@
         <h2>Pending Documents to Upload</h2>
         <p id="pending-docs-intro">The following documents are needed to complete your application:</p>
 
-        <form id="upload-form">
-          <div id="pending-documents-list"></div>
+        <form id="upload-form" role="form" aria-labelledby="pending-docs-intro">
+          <div id="pending-documents-list" role="list"></div>
 
           <div style="margin-top: 2rem;">
-            <button type="submit" class="btn btn-primary" id="upload-submit-btn">Upload Documents</button>
-            <button type="button" class="btn btn-outline" id="lookup-again-btn" style="margin-left: 0.5rem;">Look Up Another Application</button>
+            <button type="submit" class="btn btn-primary" id="upload-submit-btn" aria-label="Upload selected documents">Upload Documents</button>
+            <button type="button" class="btn btn-outline" id="lookup-again-btn" style="margin-left: 0.5rem;" aria-label="Search for another application">Look Up Another Application</button>
           </div>
         </form>
 
-        <div id="upload-error" class="alert alert-danger" style="display: none; margin-top: 1rem;"></div>
-        <div id="upload-success" class="alert alert-success" style="display: none; margin-top: 1rem;"></div>
+        <div id="upload-error" class="alert alert-danger" style="display: none; margin-top: 1rem;" role="alert" aria-live="assertive"></div>
+        <div id="upload-success" class="alert alert-success" style="display: none; margin-top: 1rem;" role="status" aria-live="polite"></div>
       </div>
     </div>
 
@@ -125,7 +130,7 @@
     <div class="card" id="uploaded-files-section" style="display: none; margin-top: 1rem;">
       <div class="card-body">
         <h2>Already Uploaded Files</h2>
-        <div id="uploaded-files-list"></div>
+        <div id="uploaded-files-list" role="list"></div>
       </div>
     </div>
 
@@ -133,7 +138,7 @@
     <div class="card" id="feedback-section" style="display: none; margin-top: 1rem;">
       <div class="card-body">
         <h2>Messages from NARRA MHO</h2>
-        <div id="feedback-list"></div>
+        <div id="feedback-list" role="log" aria-live="polite"></div>
       </div>
     </div>
   </section>

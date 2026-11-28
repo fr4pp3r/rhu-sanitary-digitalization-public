@@ -16,8 +16,14 @@ document.addEventListener('click', (e) => {
   if (sidebarToggle) {
     const layout = document.querySelector('.admin-layout');
     const sidebar = document.querySelector('.sidebar');
-    if (sidebar) sidebar.classList.toggle('open');
+    const isOpen = sidebar ? sidebar.classList.toggle('open') : false;
+    sidebarToggle.setAttribute('aria-expanded', String(isOpen));
     if (layout) layout.classList.toggle('sidebar-open');
+    // Move focus to first link in sidebar when opened on mobile
+    if (isOpen && sidebar) {
+      const firstLink = sidebar.querySelector('.sidebar-nav a');
+      if (firstLink) firstLink.focus();
+    }
   }
 });
 

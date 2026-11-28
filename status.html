@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Track your sanitary permit application status">
   <title>Track Application – NARRA MUNICIPAL HEALTH OFFICE Services Portal</title>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
@@ -10,9 +11,12 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
+<!-- Skip to content link for keyboard users -->
+<a href="#main-content" class="sr-only" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;">Skip to main content</a>
+
 <!-- ── Header ── -->
-<header class="site-header">
-  <nav class="navbar">
+<header class="site-header" role="banner">
+  <nav class="navbar" aria-label="Main navigation">
     <a href="index.html" class="navbar-brand">
       <img src="assets/logo/Narra-Logo.png" alt="NARRA Logo" class="logo-img" />
       <span>NARRA MUNICIPAL HEALTH OFFICE</span>
@@ -29,8 +33,8 @@
   </nav>
 </header>
 
-<section class="page-hero">
-  <h1>Track Your Application</h1>
+<section class="page-hero" aria-labelledby="hero-heading">
+  <h1 id="hero-heading">Track Your Application</h1>
   <p>Enter your reference number to check the current status of your sanitary permit application.</p>
   <p style="margin-top: 0.75rem; font-size: 0.95rem;">
     <strong>Need to upload additional documents?</strong> 
@@ -38,32 +42,33 @@
   </p>
 </section>
 
-<main class="container">
+<main class="container" id="main-content" tabindex="-1">
 
   <!-- Search card -->
-  <div class="track-card">
-    <h2 style="font-size:1.05rem; margin-bottom:1rem; color:var(--primary);">🔍 Enter Reference Number</h2>
-    <form id="track-form" novalidate>
+  <div class="track-card" role="region" aria-labelledby="search-heading">
+    <h2 id="search-heading" style="font-size:1.05rem; margin-bottom:1rem; color:var(--primary);" aria-hidden="true">🔍 Enter Reference Number</h2>
+    <form id="track-form" novalidate role="form" aria-labelledby="search-form-heading">
+      <h2 id="search-form-heading" class="sr-only">Track Application Form</h2>
       <div class="form-row">
         <div class="form-group" style="flex:1;">
           <label for="ref-input" class="sr-only">Reference Number</label>
           <input type="text" id="ref-input" class="form-control" placeholder="e.g. SP-20250101-ABC123"
-                 autocomplete="off" style="font-size:1.05rem; letter-spacing:.05em;" required />
+                 autocomplete="off" style="font-size:1.05rem; letter-spacing:.05em;" required aria-required="true" />
           <div class="form-error" id="ref-input-err">Please enter a reference number.</div>
         </div>
-        <button type="submit" class="btn btn-primary" id="btn-search">
+        <button type="submit" class="btn btn-primary" id="btn-search" aria-label="Search application">
           Search
         </button>
       </div>
       <div class="form-group" style="margin-top:1rem;">
         <label for="access-token-input">Access Token <span style="color:var(--gray-500);font-weight:400;">(required for protected applications)</span></label>
-        <input type="password" id="access-token-input" class="form-control" placeholder="Paste the token from your submission receipt" autocomplete="off" />
+        <input type="password" id="access-token-input" class="form-control" placeholder="Paste the token from your submission receipt" autocomplete="one-time-code" />
         <small class="form-hint">The token is stored only in this browser. Never share it publicly.</small>
       </div>
     </form>
 
     <!-- Result area -->
-    <div id="result-area" class="hidden"></div>
+    <div id="result-area" class="hidden" aria-live="polite" aria-atomic="true"></div>
   </div>
 
 </main>
