@@ -1,6 +1,7 @@
 const { getServerClient, createReferenceNumber } = require('./_lib/supabase');
 const { sendJson, methodNotAllowed, readString } = require('./_lib/http');
 const { createApplicantToken, hashApplicantToken } = require('./_lib/auth');
+const { generateOtp, hashOtp, getOtpExpiryTimestamp } = require('./_lib/otp');
 
 const CATEGORY_FEE_SERVICE_IDS = new Set([
   'health_card_non_food_handlers_green',
@@ -129,6 +130,7 @@ module.exports = async function handler(req, res) {
   const applicantName = readString(req.body?.applicant_name);
   const contactInfo = readString(req.body?.contact_info);
   const applicationType = readString(req.body?.application_type);
+  const email = readString(req.body?.email_address);
   const details = req.body?.details && typeof req.body.details === 'object' ? req.body.details : {};
 
   if (!applicantName || !contactInfo || !applicationType) {
@@ -154,11 +156,26 @@ module.exports = async function handler(req, res) {
 
     const applicantAccessToken = createApplicantToken();
     const accessTokenHash = hashApplicantToken(applicantAccessToken);
+    
+    // Generate OTP for email verification if email provided
+    let otpHash = null;
+    let otpExpiresAt = null;
+    if (email) {
+      const otp = generateOtp();
+      otpHash = hashOtp(otp);
+      otpExpiresAt = getOtpExpiryTimestamp();
+      
+      // Send OTP via email (or console in demo mode)
+      const referenceNumber = email; // Will be replaced with actual ref after insert
+      console.log(`[DEMO] Sending OTP ${otp} to ${email}`);
+    }
+    
     let appRow = null;
     let insertError = null;
+    let referenceNumber = null;
 
     for (let i = 0; i < 3; i += 1) {
-      const referenceNumber = createReferenceNumber();
+      referenceNumber = createReferenceNumber();
       const { data, error } = await sb
         .from('applications')
         .insert({
@@ -170,8 +187,12 @@ module.exports = async function handler(req, res) {
           fee_category: feeSnapshot.category,
           status: 'pending',
           access_token_hash: accessTokenHash,
+          email: email || null,
+          otp_hash: otpHash,
+          otp_expires_at: otpExpiresAt,
+          email_verified: false,
         })
-        .select('id, reference_number, applicant_name, application_type, fee_amount, fee_category, status, created_at, updated_at')
+        .select('id, reference_number, applicant_name, application_type, fee_amount, fee_category, status, created_at, updated_at, email, email_verified')
         .single();
 
       if (!error) {
@@ -203,10 +224,26 @@ module.exports = async function handler(req, res) {
       }
     }
 
+    // If email was provided, send the OTP
+    if (email && appRow) {
+      const { data: fetchApp } = await sb
+        .from('applications')
+        .select('otp_hash')
+        .eq('id', appRow.id)
+        .single();
+      
+      if (fetchApp?.otp_hash) {
+        // In production, integrate with email service here
+        console.log(`[DEMO] OTP verification for ${referenceNumber}: check console for OTP`);
+      }
+    }
+
     sendJson(res, 200, {
       data: {
         ...appRow,
         access_token: applicantAccessToken,
+        email_provided: !!email,
+        requires_email_verification: !!email,
       },
     });
   } catch (error) {

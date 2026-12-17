@@ -5,6 +5,197 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Citizen's Charter | NARRA MUNICIPAL HEALTH OFFICE</title>
   <link rel="stylesheet" href="css/styles.css" />
+  <style>
+    .charter-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 3rem;
+    }
+    .charter-card {
+      background: var(--white);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+      border: 1px solid var(--gray-200);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: transform .2s ease, box-shadow .2s ease;
+    }
+    .charter-card:hover {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow);
+    }
+    .charter-thumb-wrap {
+      background: var(--gray-100);
+      position: relative;
+      cursor: pointer;
+      overflow: hidden;
+      aspect-ratio: 1 / 1.414;
+      border-bottom: 1px solid var(--gray-200);
+    }
+    .charter-thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform .3s ease;
+    }
+    .charter-card:hover .charter-thumb-wrap img {
+      transform: scale(1.03);
+    }
+    .charter-thumb-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0,0,0,0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transition: opacity .2s ease;
+      color: var(--white);
+      font-weight: 600;
+      font-size: 0.95rem;
+      gap: 0.5rem;
+    }
+    .charter-thumb-wrap:hover .charter-thumb-overlay {
+      opacity: 1;
+    }
+    .charter-body {
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+    .charter-badge {
+      display: inline-block;
+      padding: 0.2rem 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: var(--primary-light, #e0f2fe);
+      color: var(--primary-dark, #0369a1);
+      border-radius: 4px;
+      margin-bottom: 0.5rem;
+      width: fit-content;
+    }
+    .charter-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--gray-900);
+      margin-bottom: 0.5rem;
+      line-height: 1.35;
+    }
+    .charter-desc {
+      font-size: 0.875rem;
+      color: var(--gray-600);
+      margin-bottom: 1rem;
+      flex: 1;
+      line-height: 1.45;
+    }
+    .charter-actions {
+      display: flex;
+      gap: 0.5rem;
+    }
+    /* Modal styles for full view */
+    .charter-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.8);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .25s ease;
+    }
+    .charter-modal.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .charter-modal-content {
+      background: var(--white);
+      border-radius: var(--radius-lg);
+      max-width: 900px;
+      width: 100%;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+    .charter-modal-header {
+      padding: 1rem 1.25rem;
+      background: var(--primary);
+      color: var(--white);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .charter-modal-header h3 {
+      font-size: 1.1rem;
+      font-weight: 700;
+      margin: 0;
+    }
+    .charter-modal-close {
+      background: none;
+      border: none;
+      color: var(--white);
+      font-size: 1.5rem;
+      cursor: pointer;
+      line-height: 1;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+    }
+    .charter-modal-close:hover {
+      background: rgba(255,255,255,0.2);
+    }
+    .charter-modal-body {
+      padding: 1rem;
+      overflow-y: auto;
+      text-align: center;
+      background: var(--gray-900);
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .charter-modal-body img {
+      max-width: 100%;
+      max-height: 75vh;
+      object-fit: contain;
+      border-radius: 4px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    .charter-modal-footer {
+      padding: 0.75rem 1.25rem;
+      background: var(--gray-100);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid var(--gray-200);
+    }
+    .intro-banner {
+      background: linear-gradient(135deg, var(--primary-dark, #0f4c81) 0%, var(--primary, #1e3a8a) 100%);
+      color: var(--white);
+      border-radius: var(--radius-lg);
+      padding: 2.5rem 2rem;
+      margin-bottom: 2.5rem;
+      box-shadow: var(--shadow);
+    }
+    .intro-banner h1 {
+      font-size: 2rem;
+      margin-bottom: 0.75rem;
+      font-weight: 800;
+    }
+    .intro-banner p {
+      font-size: 1.05rem;
+      opacity: 0.9;
+      max-width: 800px;
+      line-height: 1.5;
+      margin: 0;
+    }
+  </style>
 </head>
 <body>
 
@@ -19,6 +210,7 @@
     </button>
     <ul class="navbar-nav">
       <li><a href="index.html">Home</a></li>
+      <li><a href="citizens-charter.html" class="active">Citizen's Charter</a></li>
       <li><a href="status.html">Track Application</a></li>
       <li><a href="update-documents.html">Upload Documents</a></li>
       <li><a href="admin/login.html">Admin</a></li>
@@ -26,27 +218,36 @@
   </nav>
 </header>
 
-<section class="page-hero page-hero-centered">
-  <div class="hero-content">
-    <img src="assets/logo/Narra-MHO.png" alt="NARRA MHO" class="hero-logo" />
-    <div>
-      <h1>Citizen's Charter</h1>
-      <p>This page is currently a placeholder. Full content will be published soon.</p>
-    </div>
+<main class="container" style="padding-top: 2rem; padding-bottom: 3rem;">
+  <div class="intro-banner">
+    <h1>Citizen's Charter Service Guides</h1>
+    <p>
+      Official service standards, requirements, fees, processing times, and procedures for the 
+      Environmental Sanitation Unit of the Narra Municipal Health Office, in compliance with Republic Act No. 11032 (Ease of Doing Business and Efficient Government Service Delivery Act).
+    </p>
   </div>
-</section>
 
-<main class="container">
-  <div class="card mb-4">
-    <div class="card-body">
-      <h2 style="margin-bottom:.6rem;">Coming Soon</h2>
-      <p style="margin-bottom:1rem; color:var(--gray-700);">
-        The complete Citizen's Charter details for the NARRA MUNICIPAL HEALTH OFFICE will be available here.
-      </p>
-      <a href="index.html" class="btn btn-primary">Back to Services</a>
-    </div>
+  <div class="charter-grid" id="charter-grid">
+    <!-- Rendered via JS for interactivity -->
   </div>
 </main>
+
+<!-- Full view modal -->
+<div class="charter-modal" id="charter-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="charter-modal-content">
+    <div class="charter-modal-header">
+      <h3 id="modal-title">Service Guide</h3>
+      <button class="charter-modal-close" id="modal-close" aria-label="Close modal">&times;</button>
+    </div>
+    <div class="charter-modal-body">
+      <img id="modal-img" src="" alt="Citizen Charter Poster Full View" />
+    </div>
+    <div class="charter-modal-footer">
+      <span id="modal-subtitle" style="font-size: 0.85rem; color: var(--gray-600);">Source: Narra MHO Citizens Charter (Pages 2-26)</span>
+      <a id="modal-download" href="" target="_blank" download class="btn btn-primary btn-sm">Download Full Image</a>
+    </div>
+  </div>
+</div>
 
 <footer class="site-footer">
   <p>&copy; <span id="year"></span> NARRA MUNICIPAL HEALTH OFFICE. All rights reserved.</p>
@@ -54,6 +255,123 @@
 
 <script>
   document.getElementById('year').textContent = new Date().getFullYear();
+
+  const charterServices = [
+    {
+      code: '10A',
+      title: 'Issuance of Permit to Disinter / Exhume',
+      type: 'G2C • Simple',
+      desc: 'Requirements, fees (₱570.00), steps, and processing time for requesting exhumation/disinterment of cadavers buried within Narra.',
+      image: 'citcharter/Narra_MHO_Citizens_Charter_Service_Posters_1.png'
+    },
+    {
+      code: '10B',
+      title: 'Issuance of Permit to Transfer Cadaver',
+      type: 'G2C • Simple',
+      desc: 'Procedures and requirements for transferring a cadaver out of the Municipality of Narra to a desired destination (₱140.00 fee).',
+      image: 'citcharter/Narra_MHO_Citizens_Charter_Service_Posters_2.png'
+    },
+    {
+      code: '10C',
+      title: 'Issuance of Permit to Exhume and Transfer Cadaver',
+      type: 'G2C • Simple',
+      desc: 'Combined service guide for exhuming and transferring a cadaver, detailing requirements, ₱550.00 total fee, and steps.',
+      image: 'citcharter/Narra_MHO_Citizens_Charter_Service_Posters_3.png'
+    },
+    {
+      code: '10D',
+      title: 'Issuance of Certificate of Potability',
+      type: 'G2C • Simple',
+      desc: 'Official document issuance for food and water establishments whose water supply passes national drinking water standards (₱170.00 fee).',
+      image: 'citcharter/Narra_MHO_Citizens_Charter_Service_Posters_4.png'
+    },
+    {
+      code: '10E',
+      title: 'Issuance of Health Card for Food Handlers (Yellow)',
+      type: 'G2C • Simple',
+      desc: 'Comprehensive guide for yellow health cards required for food/beverage and water service workers, including lab tests and seminars (₱390.00 fee).',
+      image: 'citcharter/Narra_MHO_Citizens_Charter_Service_Posters_5.png'
+    },
+    {
+      code: '10F',
+      title: 'Issuance of Health Card for Non-Food Handlers (Green)',
+      type: 'G2C • Simple',
+      desc: 'Green health card service guide for non-food business personnel, detailing category-specific fees (₱130.00–₱180.00) and medical requirements.',
+      image: 'citcharter/Narra_MHO_Citizens_Charter_Service_Posters_6.png'
+    },
+    {
+      code: '10G',
+      title: 'Issuance of Provisional Sanitary Permit for New Business',
+      type: 'G2B • Simple',
+      desc: 'Temporary provisional sanitary permit guide for new business applications with detailed establishment category fees (₱120.00–₱900.00).',
+      image: 'citcharter/Narra_MHO_Citizens_Charter_Service_Posters_7.png'
+    },
+    {
+      code: '10H',
+      title: 'Issuance of New and Renewal Sanitary Permit Application',
+      type: 'G2B • Simple–Complex',
+      desc: 'Comprehensive standard for new and annual renewal of sanitary permits certifying compliance for business establishments in Narra.',
+      image: 'citcharter/Narra_MHO_Citizens_Charter_Service_Posters_8.png'
+    }
+  ];
+
+  const grid = document.getElementById('charter-grid');
+  const modal = document.getElementById('charter-modal');
+  const modalImg = document.getElementById('modal-img');
+  const modalTitle = document.getElementById('modal-title');
+  const modalDownload = document.getElementById('modal-download');
+  const modalClose = document.getElementById('modal-close');
+
+  charterServices.forEach(service => {
+    const card = document.createElement('div');
+    card.className = 'charter-card';
+    card.innerHTML = `
+      <div class="charter-thumb-wrap" data-img="${service.image}" data-title="${service.code} | ${service.title}">
+        <img src="${service.image}" alt="${service.title}" loading="lazy" />
+        <div class="charter-thumb-overlay">
+          <span>🔍 Click to View Full Guide</span>
+        </div>
+      </div>
+      <div class="charter-body">
+        <span class="charter-badge">${service.code} • ${service.type}</span>
+        <h2 class="charter-title">${service.title}</h2>
+        <p class="charter-desc">${service.desc}</p>
+        <div class="charter-actions">
+          <button class="btn btn-outline btn-sm view-guide-btn" data-img="${service.image}" data-title="${service.code} | ${service.title}">
+            View Full Poster
+          </button>
+        </div>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+
+  function openModal(imgSrc, titleText) {
+    modalImg.src = imgSrc;
+    modalTitle.textContent = titleText;
+    modalDownload.href = imgSrc;
+    modal.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeModal() {
+    modal.classList.remove('open');
+    document.body.style.overflow = '';
+  }
+
+  document.querySelectorAll('.charter-thumb-wrap, .view-guide-btn').forEach(el => {
+    el.addEventListener('click', () => {
+      openModal(el.getAttribute('data-img'), el.getAttribute('data-title'));
+    });
+  });
+
+  modalClose.addEventListener('click', closeModal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeModal();
+  });
 </script>
 <script type="module" src="js/site.js"></script>
 </body>

@@ -63,6 +63,10 @@
       <div class="step-circle" aria-hidden="true">4</div>
       <div class="step-label">Submit</div>
     </div>
+    <div class="step" id="step-5-email-verify" style="display:none;">
+      <div class="step-circle" aria-hidden="true">5</div>
+      <div class="step-label">Verify Email</div>
+    </div>
   </div>
 
   <!-- Alert area -->
@@ -160,30 +164,37 @@
     </div>
   </div>
 
+  <!-- STEP 5: Email Verification (if email provided) -->
+  <div id="panel-verify" class="hidden" style="text-align:center; padding: 2rem 0;" role="region" aria-live="polite">
+    <div style="font-size:2rem;" aria-hidden="true">📧</div>
+    <h2 style="margin:.75rem 0 .5rem; color:var(--primary);">Email Verification Required</h2>
+    <p style="color:var(--gray-600); max-width:500px; margin:0 auto 1.25rem;">
+      We have sent a 6-digit verification code to <strong id="verify-email-display"></strong>. 
+      Please enter the code to verify your email address.
+    </p>
+    
+    <div style="margin:1rem 0; display:inline-block;">
+      <input type="text" id="otp-code" class="form-control" 
+             placeholder="Enter 6-digit code" 
+             maxlength="6" 
+             pattern="\d{6}"
+             style="width:200px; margin:0 auto; font-size:1.5rem; text-align:center; letter-spacing:0.5rem;"
+             autocomplete="one-time-code" />
+    </div>
+    
+    <div style="margin-top:1rem; color:var(--gray-600); font-size:0.9rem;">
+      <p>Didn't receive the code? <button class="btn btn-link" id="btn-resend-otp" style="padding:0; font-size:1rem;">Resend</button></p>
+      <p id="otp-timer" style="margin:0.5rem 0;">Next OTP can be sent in <span id="otp-countdown">60</span>s</p>
+    </div>
+    
+    <div style="display:flex; justify-content:center; gap:1rem; margin-top:1.5rem;">
+      <button class="btn btn-outline" id="btn-back-4" aria-label="Go back to review">← Back</button>
+      <button class="btn btn-primary btn-lg" id="btn-verify-email" disabled>Verify Email</button>
+    </div>
+  </div>
+  
   <!-- STEP 5: Success -->
   <div id="panel-success" class="hidden" style="text-align:center; padding: 2rem 0;" role="region" aria-live="polite">
-    <div style="font-size:4rem;" aria-hidden="true">🎉</div>
-    <h2 style="margin:.75rem 0 .5rem; color:var(--primary);">Application Submitted!</h2>
-    <p style="color:var(--gray-600); max-width:500px; margin:0 auto 1.25rem;">
-      Your application has been received. Please save your reference number below — you will need it to track your application status.
-    </p>
-     <div class="ref-box" id="ref-box" role="region" aria-labelledby="ref-heading">
-       <p id="ref-heading">Your Reference Number</p>
-       <div class="ref-number" id="ref-display" aria-live="polite">—</div>
-       <p>Keep this number for your records</p>
-     </div>
-     <div class="ref-box" id="access-token-box" style="margin-top:1rem;" role="region" aria-labelledby="token-heading">
-       <p id="token-heading">Your Access Token</p>
-       <div class="ref-number" id="access-token-display" style="font-size:1rem;word-break:break-all;" aria-live="polite">—</div>
-       <p>Keep this token private. You will need it to check status or upload additional documents.</p>
-     </div>
-     <div style="display:flex; justify-content:center; gap:1rem; flex-wrap:wrap; margin-top:1.5rem;">
-       <button class="btn btn-outline" id="btn-copy-ref" aria-label="Copy reference number to clipboard">📋 Copy Reference Number</button>
-       <button class="btn btn-outline" id="btn-copy-token" aria-label="Copy access token to clipboard">📋 Copy Access Token</button>
-       <a href="status.html" class="btn btn-primary">Track Application Status</a>
-       <a href="index.html" class="btn btn-accent">Submit Another Application</a>
-     </div>
-  </div>
 
 </main>
 
@@ -196,8 +207,9 @@
 
 <script type="module">
 import { getApplicationTypes, initServiceTypes } from './js/data.js';
-import { getQueryParam, formatFileSize, fileIcon, showToast, escapeHtml } from './js/utils.js';
-import { submitApplication, uploadFile } from './js/db.js';
+import { getQueryParam, formatFileSize, fileIcon, showToast, escapeHtml, generateOtp } from './js/utils.js';
+import { submitApplication, uploadFile, verifyApplicantEmail, resendApplicantOtp } from './js/db.js';
+import { getSupabaseClient } from './js/supabase.js';
 import { computeFeeSnapshot, normalizeFeeSchedule, supportsCategoryFees } from './js/fees.js';
 
 document.getElementById('year').textContent = new Date().getFullYear();
@@ -209,6 +221,9 @@ const applicantData = {};
 const dynamicData   = {};
 const uploadedFiles = {};  // field_name → [{file, url}]
 let appType = null;
+let currentReferenceNumber = null;  // Track reference number after submission
+let emailVerified = false;  // Track if email has been verified
+let demoOtp = null;  // Store OTP in demo mode
 
 // ── Locate application type ────────────────────────────────────────────────────
 const typeId = getQueryParam('type');
@@ -613,6 +628,76 @@ document.getElementById('agree-terms').addEventListener('change', function() {
 });
 document.getElementById('btn-back-3').addEventListener('click', () => goToStep(3));
 
+// ── Email Verification (Step 5) ─────────────────────────────────────────────────
+let otpResendCooldown = 0;
+
+document.getElementById('btn-verify-email').addEventListener('click', async () => {
+  const btn = document.getElementById('btn-verify-email');
+  const otpCode = document.getElementById('otp-code').value.trim();
+  
+  btn.disabled = true;
+  
+  try {
+    const result = await verifyApplicantEmail(currentReferenceNumber, otpCode, applicantData.email_address || '');
+    
+    if (result.success) {
+      emailVerified = true;
+      showToast('Email verified successfully!', 'success');
+      goToStep(5);  // Go to success step
+      
+      // Update success panel
+      document.getElementById('ref-display').textContent = currentReferenceNumber;
+      document.getElementById('access-token-display').textContent = appRecord?.access_token || 'Not available in offline demo mode.';
+      document.getElementById('panel-success').classList.remove('hidden');
+      document.getElementById('steps').classList.add('hidden');
+    } else {
+      showToast(result.message, 'danger');
+      btn.disabled = false;
+    }
+  } catch (err) {
+    showToast(err.message || 'Verification failed.', 'danger');
+    btn.disabled = false;
+  }
+});
+
+// Resend OTP with cooldown
+document.getElementById('btn-resend-otp').addEventListener('click', async () => {
+  if (otpResendCooldown > 0) return;
+  
+  const btn = document.getElementById('btn-resend-otp');
+  btn.disabled = true;
+  otpResendCooldown = 60;  // 60 second cooldown
+  
+  try {
+    const result = await resendApplicantOtp(currentReferenceNumber, applicantData.email_address || '');
+    showToast(result.message, result.sent ? 'success' : 'warning');
+    
+    if (result.sent) {
+      // In demo mode, generate new OTP
+      if (!getSupabaseClient()) {
+        demoOtp = generateOtp();
+        console.log('[DEMO] New OTP for email verification:', demoOtp);
+        showToast('New OTP code generated. Check browser console for demo code.', 'info', 5000);
+      }
+    }
+  } catch (err) {
+    showToast('Failed to resend OTP.', 'warning');
+  }
+});
+
+// Countdown timer for OTP resend
+setInterval(() => {
+  if (otpResendCooldown > 0) {
+    otpResendCooldown--;
+    document.getElementById('otp-countdown').textContent = Math.max(1, otpResendCooldown);
+    document.getElementById('btn-resend-otp').style.opacity = otpResendCooldown > 0 ? '0.5' : '1';
+    
+    if (otpResendCooldown === 0) {
+      document.getElementById('btn-resend-otp').disabled = false;
+    }
+  }
+}, 1000);
+
 // ── Submission ────────────────────────────────────────────────────────────────
 document.getElementById('btn-submit').addEventListener('click', async () => {
   const btn   = document.getElementById('btn-submit');
@@ -630,11 +715,35 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
       details: { ...applicantData, ...dynamicData },
       fee_amount: feeSnapshot.amount,
       fee_category: feeSnapshot.category,
+      email_address:  applicantData.email_address,
     });
 
     if (appErr) throw new Error(appErr.message || 'Submission failed.');
 
-    // 2. Upload files
+    appRecord = submittedApp;
+    currentReferenceNumber = submittedApp.reference_number;
+
+    // Check if email was provided and needs verification
+    if (submittedApp.requires_email_verification && submittedApp.email_provided) {
+      // Store email for verification
+      document.getElementById('verify-email-display').textContent = applicantData.email_address || 'your email';
+      
+      // Generate demo OTP if in offline mode
+      if (!getSupabaseClient()) {
+        demoOtp = generateOtp();
+        console.log('[DEMO] OTP for email verification:', demoOtp);
+        showToast('Email sent! Check browser console for demo OTP code.', 'info', 5000);
+      }
+      
+      // Show verification step
+      goToStep(5);  // This shows step 5 indicators
+      document.getElementById('panel-verify').classList.remove('hidden');
+      document.getElementById('steps').classList.add('hidden');
+      return;
+    }
+
+    // 2. Upload files (only if no email verification needed)
+    if (!submittedApp.requires_email_verification || !submittedApp.email_provided) {
     if (appType) {
       for (const fDef of appType.files) {
         const files = uploadedFiles[fDef.name] || [];
@@ -676,7 +785,26 @@ function goToPanel(name) {
     const p = document.getElementById(`panel-${i}`);
     if (p) p.classList.add('hidden');
   }
+  const verifyPanel = document.getElementById('panel-verify');
+  if (verifyPanel) verifyPanel.classList.add('hidden');
 }
+
+// Back from verification step
+document.getElementById('btn-back-4').addEventListener('click', () => {
+  // Go back to review step (step 4)
+  for (let i = 1; i <= 4; i++) {
+    const panel = document.getElementById(`panel-${i}`);
+    const step  = document.getElementById(`step-${i}`);
+    if (panel) panel.classList.toggle('hidden', i !== 4);
+    if (step) {
+      step.classList.toggle('active',    i === 4);
+      step.classList.toggle('completed', i < 4);
+    }
+  }
+  document.getElementById('panel-verify').classList.add('hidden');
+  document.getElementById('steps').classList.remove('hidden');
+  currentStep = 4;
+});
 
 // Copy reference number
 document.getElementById('btn-copy-ref').addEventListener('click', () => {

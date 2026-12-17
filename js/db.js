@@ -511,7 +511,15 @@ async function submitApplication(payload) {
       console.warn('Failed to log public action:', err);
     });
 
-    return { data, error: null };
+    return { 
+      data: {
+        ...data,
+        access_token: accessToken,
+        email_provided: !!payload.email_address,
+        requires_email_verification: !!payload.email_address,
+      }, 
+      error: null 
+    };
   }
 
   if (getSupabaseClient()) {
@@ -523,6 +531,7 @@ async function submitApplication(payload) {
 
   // ── Demo / offline path ──
   const reference_number = generateReferenceNumber();
+  const email = payload.email_address || null;
   const row = {
     id:               crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
     reference_number,
@@ -536,14 +545,26 @@ async function submitApplication(payload) {
     details:          payload.details || {},
     files:            [],
     feedback:         [],
+    email:            email,
+    email_verified:   false,
   };
 
   const rows = _loadStore();
   rows.push(row);
   _saveStore(rows);
 
+  const normalized = normalizeApplicationRecord(row);
   await logPublicAction('Submitted application', payload.applicant_name, reference_number, { application_type: payload.application_type });
-  return { data: normalizeApplicationRecord(row), error: null };
+  
+  return { 
+    data: {
+      ...normalized,
+      access_token: 'demo-token-' + String(Math.random()).slice(2, 8),
+      email_provided: !!email,
+      requires_email_verification: !!email,
+    }, 
+    error: null 
+  };
 }
 
 /**
@@ -1329,6 +1350,55 @@ async function fetchStats() {
   };
 }
 
+/**
+ * Verify email with OTP before application can be fully submitted.
+ * @param {string} referenceNumber - Application reference number
+ * @param {string} otpCode - 6-digit OTP code
+ * @param {string} email - Email address to verify
+ * @returns {Promise<{success: boolean, message: string}>}
+ */
+async function verifyApplicantEmail(referenceNumber, otpCode, email) {
+  const API_BASE = '/api';
+  
+  const response = await fetch(`${API_BASE}/applications/verify-email`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reference_number: referenceNumber, otp_code: otpCode, email: email }),
+  });
+  
+  const result = await response.json();
+  
+  if (response.ok && result.data?.verified) {
+    return { success: true, message: result.data.message || 'Email verified successfully.' };
+  }
+  
+  return { success: false, message: result.error?.message || 'Email verification failed.' };
+}
+
+/**
+ * Resend OTP for email verification.
+ * @param {string} referenceNumber - Application reference number
+ * @param {string} email - Email address
+ * @returns {Promise<{sent: boolean, message: string}>}
+ */
+async function resendApplicantOtp(referenceNumber, email) {
+  const API_BASE = '/api';
+  
+  const response = await fetch(`${API_BASE}/applications/resend-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reference_number: referenceNumber, email: email }),
+  });
+  
+  const result = await response.json();
+  
+  if (response.ok && result.data?.sent) {
+    return { sent: true, message: result.data.message || 'OTP resent successfully.' };
+  }
+  
+  return { sent: false, message: result.error?.message || 'Failed to resend OTP.' };
+}
+
 export { fetchLogs, logAdminAction, logPublicAction,
   submitApplication,
   submitReportComplaint,
@@ -1350,4 +1420,6 @@ export { fetchLogs, logAdminAction, logPublicAction,
   deleteApplication,
   uploadFile,
   fetchStats,
+  verifyApplicantEmail: verifyApplicantEmail,
+  resendApplicantOtp: resendApplicantOtp,
 };

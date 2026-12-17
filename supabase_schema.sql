@@ -25,6 +25,11 @@ alter table public.applications add column if not exists fee_category text;
 alter table public.applications add column if not exists updated_at timestamptz not null default now();
 alter table public.applications add column if not exists access_token_hash text
   check (access_token_hash is null or access_token_hash ~ '^[0-9a-f]{64}$');
+alter table public.applications add column if not exists email text;
+alter table public.applications add column if not exists otp_hash text
+  check (otp_hash is null or otp_hash ~ '^[0-9a-f]{64}$');
+alter table public.applications add column if not exists otp_expires_at timestamptz;
+alter table public.applications add column if not exists email_verified boolean not null default false;
 
 -- Existing databases may still have an older status CHECK constraint that
 -- does not include seminar_scheduled. Recreate it with the latest values.

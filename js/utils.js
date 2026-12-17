@@ -133,6 +133,67 @@ function formatDateTime(dt) {
   });
 }
 
+/**
+ * Generate a secure 6-digit OTP for email verification.
+ * @returns {string} 6-digit numeric string
+ */
+function generateOtp() {
+  const array = new Uint8Array(3);
+  crypto.getRandomValues(array);
+  const num = (array[0] << 16) | (array[1] << 8) | array[2];
+  return String(num % 1000000).padStart(6, '0');
+}
+
+/**
+ * Check if an OTP matches a stored hash (simple comparison for demo mode).
+ * @param {string} otp
+ * @param {string} storedHash
+ * @returns {boolean}
+ */
+function otpMatches(otp, storedHash) {
+  if (!otp || !storedHash) return false;
+  // For demo mode, we store the OTP directly (not hashed) for simplicity
+  return otp === storedHash;
+}
+
+/**
+ * Hash an OTP string (used for demo storage).
+ * @param {string} otp
+ * @returns {string}
+ */
+function hashOtp(otp) {
+  // Simple hash for demo mode - XOR with timestamp
+  const timestamp = Date.now().toString(36);
+  let hash = '';
+  for (let i = 0; i < otp.length; i++) {
+    hash += (parseInt(otp[i], 10) ^ parseInt(timestamp[i % timestamp.length] || '0', 36)).toString(10);
+  }
+  return hash;
+}
+
+// OTP expiry time in milliseconds (10 minutes)
+const OTP_EXPIRY_MS = 10 * 60 * 1000;
+
+/**
+ * Get OTP expiry timestamp (10 minutes from now).
+ * @returns {string} ISO timestamp
+ */
+function getOtpExpiryTimestamp() {
+  return new Date(Date.now() + OTP_EXPIRY_MS).toISOString();
+}
+
+/**
+ * Check if an OTP is not expired.
+ * @param {string} expiresAt ISO timestamp string
+ * @returns {boolean}
+ */
+function isOtpNotExpired(expiresAt) {
+  if (!expiresAt) return false;
+  const expiry = new Date(expiresAt);
+  if (isNaN(expiry.getTime())) return false;
+  return Date.now() < expiry.getTime();
+}
+
 export {
   generateReferenceNumber,
   formatFileSize,
@@ -143,4 +204,10 @@ export {
   saveLocal,
   loadLocal,
   formatDateTime,
+  generateOtp,
+  otpMatches,
+  hashOtp,
+  getOtpExpiryTimestamp,
+  isOtpNotExpired,
+  OTP_EXPIRY_MS,
 };
