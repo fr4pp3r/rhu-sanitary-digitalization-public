@@ -49,7 +49,7 @@ begin
 
   alter table public.applications
     add constraint applications_status_check
-    check (status in ('pending','for_payment','seminar_scheduled','approved','rejected','needs_revision'));
+    check (status in ('pending','for_payment','seminar_scheduled','approved','rejected','needs_revision','inspection_scheduled','inspection_completed'));
 end $$;
 
 -- ── Table: application_details ───────────────────────────────
@@ -78,6 +78,8 @@ alter table public.uploaded_files alter column file_url drop not null;
 alter table public.uploaded_files add column if not exists storage_path text;
 alter table public.uploaded_files add column if not exists file_size bigint
   check (file_size is null or file_size > 0);
+alter table public.uploaded_files add column if not exists inspection_id uuid
+  references public.inspections(id) on delete set null;
 
 create index if not exists idx_uploaded_files_application_id
   on public.uploaded_files (application_id);
@@ -100,6 +102,8 @@ create table if not exists public.upload_sessions (
 create index if not exists idx_upload_sessions_application_id
   on public.upload_sessions (application_id, created_at desc);
 
+alter table public.upload_sessions add column if not exists inspection_id uuid;
+
 -- ── Table: feedback ──────────────────────────────────────────
 create table if not exists public.feedback (
   id             uuid        primary key default gen_random_uuid(),
@@ -110,6 +114,29 @@ create table if not exists public.feedback (
 
 create index if not exists idx_feedback_application_id
   on public.feedback (application_id);
+
+-- ── Table: inspections ─────────────────────────────────────
+-- Sanitary inspections scheduled by admin, executed by an assigned inspector.
+create table if not exists public.inspections (
+  id             uuid        primary key default gen_random_uuid(),
+  application_id uuid        not null references public.applications(id) on delete cascade,
+  inspector_id   uuid        not null references auth.users(id) on delete cascade,
+  scheduled_at   timestamptz not null,
+  location       text        default '',
+  notes          text        default '',
+  status         text        not null default 'scheduled'
+                               check (status in ('scheduled','in_progress','completed','cancelled')),
+  result         text        check (result is null or result in ('pass','fail')),
+  findings       text        default '',
+  created_at     timestamptz not null default now(),
+  completed_at   timestamptz
+);
+
+create index if not exists idx_inspections_application_id
+  on public.inspections (application_id);
+
+create index if not exists idx_inspections_inspector_id
+  on public.inspections (inspector_id, scheduled_at);
 
 -- ── Table: report_complaints ─────────────────────────────────
 create table if not exists public.report_complaints (
@@ -175,13 +202,33 @@ create table if not exists public.service_types (
 -- Stores audit trail of admin and applicant actions.
 create table if not exists public.logs (
   id               uuid         primary key default gen_random_uuid(),
-  actor_type       text         not null check (actor_type in ('admin','applicant')),
+  actor_type       text         not null check (actor_type in ('admin','applicant','inspector')),
   actor_identifier text         not null,
   reference_number text,
   action           text         not null,
   details          jsonb        default '{}'::jsonb,
   created_at       timestamptz  not null default now()
 );
+
+-- Existing databases may still have an older actor_type CHECK without 'inspector'.
+do $$
+declare
+  c record;
+begin
+  for c in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.logs'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%actor_type%'
+  loop
+    execute format('alter table public.logs drop constraint %I', c.conname);
+  end loop;
+
+  alter table public.logs
+    add constraint logs_actor_type_check
+    check (actor_type in ('admin','applicant','inspector'));
+end $$;
 
 -- Optional: index on created_at for faster recent logs retrieval
 create index if not exists idx_logs_created_at
@@ -195,8 +242,12 @@ create table if not exists public.staff_members (
   user_id    uuid        primary key references auth.users(id) on delete cascade,
   email      text        not null unique,
   active     boolean     not null default true,
+  role       text        not null default 'admin' check (role in ('admin','inspector')),
   created_at timestamptz not null default now()
 );
+
+alter table public.staff_members add column if not exists role text
+  not null default 'admin' check (role in ('admin','inspector'));
 
 create or replace function public.is_staff()
 returns boolean
@@ -231,6 +282,7 @@ alter table public.service_types         enable row level security;
 alter table public.logs                   enable row level security;
 alter table public.staff_members          enable row level security;
 alter table public.upload_sessions        enable row level security;
+alter table public.inspections            enable row level security;
 
 revoke all on table
   public.applications,
@@ -243,7 +295,8 @@ revoke all on table
   public.service_types,
   public.logs,
   public.staff_members,
-  public.upload_sessions
+  public.upload_sessions,
+  public.inspections
 from anon, authenticated;
 
 grant select on public.service_types to anon;
@@ -258,7 +311,8 @@ grant select, insert, update, delete on
   public.seminars,
   public.seminar_attendees,
   public.service_types,
-  public.logs
+  public.logs,
+  public.inspections
 to authenticated;
 
 grant select on public.staff_members to authenticated;
@@ -332,6 +386,12 @@ create policy "staff_all_seminars"
 
 create policy "staff_all_seminar_attendees"
   on public.seminar_attendees for all
+  to authenticated
+  using (public.is_staff())
+  with check (public.is_staff());
+
+create policy "staff_all_inspections"
+  on public.inspections for all
   to authenticated
   using (public.is_staff())
   with check (public.is_staff());

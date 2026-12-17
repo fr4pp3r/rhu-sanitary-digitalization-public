@@ -46,3 +46,6 @@ temp/
 # Misc
 .history/
 .cache/
+
+# Superpowers plan workspaces
+.superpowers/
