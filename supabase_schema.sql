@@ -338,6 +338,20 @@ drop policy if exists "admin_all_seminars" on public.seminars;
 drop policy if exists "admin_all_seminar_attendees" on public.seminar_attendees;
 drop policy if exists "admin_all_service_types" on public.service_types;
 drop policy if exists "admin_all_logs" on public.logs;
+-- Current policy names: dropped so the script is re-runnable on a live database.
+drop policy if exists "anon_insert_report_complaints" on public.report_complaints;
+drop policy if exists "anon_select_service_types" on public.service_types;
+drop policy if exists "staff_all_applications" on public.applications;
+drop policy if exists "staff_all_application_details" on public.application_details;
+drop policy if exists "staff_all_uploaded_files" on public.uploaded_files;
+drop policy if exists "staff_all_feedback" on public.feedback;
+drop policy if exists "staff_all_report_complaints" on public.report_complaints;
+drop policy if exists "staff_all_seminars" on public.seminars;
+drop policy if exists "staff_all_seminar_attendees" on public.seminar_attendees;
+drop policy if exists "staff_all_inspections" on public.inspections;
+drop policy if exists "staff_all_service_types" on public.service_types;
+drop policy if exists "staff_all_logs" on public.logs;
+drop policy if exists "staff_members_select" on public.staff_members;
 
 create policy "anon_insert_report_complaints"
   on public.report_complaints for insert
