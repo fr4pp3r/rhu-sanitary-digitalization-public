@@ -15,6 +15,12 @@ module.exports = async function handler(req, res) {
     return;
   }
 
+  const inspectionId = readString(req.body?.inspectionId);
+  if (inspectionId && !UUID_PATTERN.test(inspectionId)) {
+    sendJson(res, 400, { error: { message: 'Invalid upload metadata.' } });
+    return;
+  }
+
   const { applicationId, fileName, fileType, fileSize } = metadata.value;
 
   try {
@@ -63,6 +69,7 @@ module.exports = async function handler(req, res) {
         file_name: fileName,
         file_type: fileType,
         file_size: fileSize,
+        inspection_id: inspectionId || null,
       })
       .select('id, storage_path')
       .single();
