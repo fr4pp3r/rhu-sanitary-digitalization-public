@@ -1420,6 +1420,6 @@ export { fetchLogs, logAdminAction, logPublicAction,
   deleteApplication,
   uploadFile,
   fetchStats,
-  verifyApplicantEmail: verifyApplicantEmail,
-  resendApplicantOtp: resendApplicantOtp,
+  verifyApplicantEmail,
+  resendApplicantOtp,
 };
