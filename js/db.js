@@ -1252,7 +1252,7 @@ async function updateInspection(id, updates = {}) {
  */
 async function completeInspection(inspection, payload = {}) {
   const { result, findings = '' } = payload;
-  if (!inspection?.id || !inspection?.application_id) {
+  if (!inspection?.id || !inspection?.application_id || !inspection?.inspector_id) {
     return { data: null, error: { message: 'Inspection and application are required.' }, conflict: false };
   }
   if (result !== 'pass' && result !== 'fail') {
@@ -1266,6 +1266,7 @@ async function completeInspection(inspection, payload = {}) {
       .from('inspections')
       .update({ status: 'completed', result, findings, completed_at: new Date().toISOString() })
       .eq('id', inspection.id)
+      .eq('inspector_id', inspection.inspector_id)
       .in('status', ['scheduled', 'in_progress'])
       .select()
       .maybeSingle();
@@ -1288,6 +1289,9 @@ async function completeInspection(inspection, payload = {}) {
   const idx = inspections.findIndex(row => row.id === inspection.id);
   if (idx === -1) return { data: null, error: { message: 'Inspection not found.' }, conflict: false };
   if (!['scheduled', 'in_progress'].includes(inspections[idx].status)) {
+    return { data: null, error: null, conflict: true };
+  }
+  if (inspections[idx].inspector_id !== inspection.inspector_id) {
     return { data: null, error: null, conflict: true };
   }
 

@@ -4,8 +4,9 @@
  * Registered only from inspector.html. Rules (in order):
  *   1. /api/* and any *.supabase.co request: NEVER intercepted — network only.
  *   2. GET for same-origin static assets (.html/.css/.js/.webmanifest/.png)
- *      and GETs to the Supabase SDK CDN (cdn.jsdelivr.net): cache-first
- *      against 'inspector-static-v1', network fallback.
+ *      and GETs to the Supabase SDK CDN (cdn.jsdelivr.net): network-first,
+ *      cache fallback against 'inspector-static-v1' so the inspector shell
+ *      keeps working offline.
  *   3. Everything else: default browser behavior.
  */
 
@@ -47,17 +48,19 @@ self.addEventListener('fetch', event => {
 
   if (!isSameOriginStatic && !isSdkCdn) return;
 
-  // Rule 2: cache-first with network fallback.
+  // Rule 2: network-first with cache fallback. Serving cache-first origin-wide
+  // would freeze every admin/applicant page at deploy-time old versions; the
+  // cache exists so the inspector shell keeps working offline, not to short-cut
+  // the network.
   event.respondWith(
-    caches.match(request).then(cached => {
-      if (cached) return cached;
-      return fetch(request).then(response => {
+    fetch(request)
+      .then(response => {
         if (response && (response.ok || response.type === 'opaque')) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
         }
         return response;
-      });
-    })
+      })
+      .catch(() => caches.match(request))
   );
 });

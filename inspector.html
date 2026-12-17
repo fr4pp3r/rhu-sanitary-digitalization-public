@@ -128,6 +128,7 @@ async function getSessionUserId() {
 // ── Data: pull + merge ───────────────────────────────────────────────────────
 async function refreshFromServer() {
   if (!navigator.onLine) return;
+  if (syncing) return; // a sync pass is mid-flight; it will pick these rows up via completeInspection conflict checks
   const { data } = await fetchMyInspections(identity.uid);
   const existing = new Map((await idbGetAll(INSPECTIONS_STORE)).map(row => [row.id, row]));
 
@@ -392,22 +393,25 @@ async function syncAll() {
     for (const record of pending) {
       const actions = planSyncActions(record);
 
+      // C2: uploadFile never throws — it resolves { error } on server/network
+      // failure. Only mark uploaded on genuine success, or the photo is lost
+      // forever (record later flips to 'synced' and never retries).
       if (actions.includes('upload-files')) {
         for (const entry of record.files) {
           if (entry.uploaded) continue;
-          try {
-            await uploadFile(record.application_id, entry.file, null, { inspectionId: record.id });
-            entry.uploaded = true;
-            await idbPut(INSPECTIONS_STORE, record);
-          } catch {
-            // Keep this record pending; other records still get their chance.
-            entry.uploaded = false;
-            break;
-          }
+          const result = await uploadFile(record.application_id, entry.file, null, { inspectionId: record.id })
+            .catch(() => ({ error: { message: 'upload failed' } }));
+          if (result.error) break; // stay pending_sync, retry on the next sync
+          entry.uploaded = true;
+          await idbPut(INSPECTIONS_STORE, record);
         }
       }
 
-      if (planSyncActions(record).includes('complete-inspection')) {
+      // C3: never complete an inspection while any part of it is still queued —
+      // planSyncActions returns ['upload-files','complete-inspection'] together,
+      // so gate on the upload action being GONE before completing.
+      const remaining = planSyncActions(record);
+      if (remaining.includes('complete-inspection') && !remaining.includes('upload-files')) {
         const { error, conflict } = await completeInspection(record, {
           result: record.result,
           findings: record.findings,
@@ -415,9 +419,7 @@ async function syncAll() {
 
         if (conflict) {
           record.local_status = 'conflict';
-        } else if (error) {
-          record.local_status = record.local_status; // stay pending_sync
-        } else {
+        } else if (!error) {
           record.local_status = 'synced';
           record.status = 'completed';
         }

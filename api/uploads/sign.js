@@ -1,7 +1,7 @@
 const { getServerClient } = require('../_lib/supabase');
-const { sendJson, methodNotAllowed } = require('../_lib/http');
+const { sendJson, methodNotAllowed, readString } = require('../_lib/http');
 const { authorizeApplicationAccess } = require('../_lib/auth');
-const { createUploadPath, normalizeUploadMetadata } = require('../_lib/uploads');
+const { createUploadPath, normalizeUploadMetadata, UUID_PATTERN } = require('../_lib/uploads');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
