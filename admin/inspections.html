@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inspections – NARRA MUNICIPAL HEALTH OFFICE Admin</title>
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+<body>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<div class="admin-layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <img src="../assets/logo/Narra-MHO.png" alt="NARRA MHO" class="sidebar-logo" />
+      <div>
+        <div style="font-size:.9rem;">NARRA MHO Admin</div>
+        <div style="font-size:.72rem;opacity:.7;">Services Portal</div>
+      </div>
+    </div>
+    <nav class="sidebar-nav" aria-label="Admin navigation">
+      <a href="dashboard.html">
+        <span class="nav-icon">📊</span>
+        <span class="nav-label">Dashboard</span>
+      </a>
+      <a href="applications.html">
+        <span class="nav-icon">📋</span>
+        <span class="nav-label">Applications</span>
+      </a>
+      <a href="reports.html">
+        <span class="nav-icon">📣</span>
+        <span class="nav-label">Reports</span>
+      </a>
+      <a href="seminars.html">
+        <span class="nav-icon">🎓</span>
+        <span class="nav-label">Seminars</span>
+      </a>
+      <a href="inspections.html" class="active">
+        <span class="nav-icon">🔎</span>
+        <span class="nav-label">Inspections</span>
+      </a>
+      <a href="services.html">
+        <span class="nav-icon">🛠️</span>
+        <span class="nav-label">Services</span>
+      </a>
+      <a href="logs.html">
+        <span class="nav-icon">📜</span>
+        <span class="nav-label">Logs</span>
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <button class="btn btn-outline btn-sm btn-block" id="btn-logout" style="color:#fff;border-color:rgba(255,255,255,.5);">Sign Out</button>
+    </div>
+  </aside>
+
+  <div class="admin-main">
+    <div class="admin-topbar">
+      <button id="sidebar-toggle" class="btn btn-outline btn-sm" aria-label="Toggle sidebar menu" aria-expanded="false">☰</button>
+      <h1>Inspection Management</h1>
+      <span id="admin-email" style="font-size:.88rem; color:var(--gray-600);"></span>
+    </div>
+
+    <div class="admin-content" style="display:grid;grid-template-columns:360px 1fr;gap:1rem;align-items:start;">
+      <div class="card">
+        <div class="card-header">Schedule Inspection</div>
+        <div class="card-body">
+          <div class="form-group">
+            <label for="inspection-reference">Application Reference</label>
+            <div style="display:flex;gap:.5rem;">
+              <input id="inspection-reference" type="text" class="form-control" placeholder="e.g. RHU-2026-0001" />
+              <button class="btn btn-outline" id="btn-lookup">Lookup</button>
+            </div>
+            <div id="lookup-result" class="form-text" style="margin-top:.5rem;color:var(--gray-600);">Look up the application by its reference number.</div>
+          </div>
+          <div class="form-group">
+            <label for="inspector-select">Inspector</label>
+            <select id="inspector-select" class="form-control">
+              <option value="">Loading inspectors…</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="inspection-date">Date &amp; Time</label>
+            <input id="inspection-date" type="datetime-local" class="form-control" />
+          </div>
+          <div class="form-group">
+            <label for="inspection-location">Location</label>
+            <input id="inspection-location" type="text" class="form-control" placeholder="e.g. Purok 2, Brgy. Narra" />
+          </div>
+          <div class="form-group">
+            <label for="inspection-notes">Notes</label>
+            <textarea id="inspection-notes" class="form-control" rows="4" placeholder="Optional instructions for the inspector"></textarea>
+          </div>
+          <button class="btn btn-primary btn-block" id="btn-create-inspection">Save Inspection</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;">
+          <span>Scheduled Inspections <span id="inspection-count" class="badge badge-pending">0</span></span>
+          <select id="status-filter" class="form-control" style="width:auto;">
+            <option value="">All statuses</option>
+            <option value="scheduled">Scheduled</option>
+            <option value="in_progress">In Progress</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        <div class="card-body" style="padding:0;">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Application</th>
+                  <th>Inspector</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Result</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="inspection-table-body">
+                <tr><td colspan="6" style="text-align:center;color:var(--gray-500);padding:2rem;">Loading inspections…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast-container" class="toast-container"></div>
+
+<script type="module">
+import { requireStaffSession, showStaffEmail } from '../js/auth.js';
+import { scheduleInspection, fetchInspections, updateInspection, fetchStaffMembers, fetchByReferenceNumber } from '../js/db.js';
+import { escapeHtml, formatDateTime, showToast } from '../js/utils.js';
+import { getInspectionStatusBadgeClass, getResultBadgeClass } from '../js/inspections.js';
+
+let selectedApplication = null;
+
+(async () => {
+  const auth = await requireStaffSession();
+  if (!auth) return;
+  showStaffEmail(auth.email);
+
+  await loadInspectors();
+  await loadInspections();
+})();
+
+async function loadInspectors() {
+  const select = document.getElementById('inspector-select');
+  const { data, error } = await fetchStaffMembers({ role: 'inspector' });
+  const inspectors = data || [];
+
+  if (error || inspectors.length === 0) {
+    select.innerHTML = '<option value="">No active inspectors found</option>';
+    return;
+  }
+
+  select.innerHTML = '<option value="">Select an inspector…</option>' +
+    inspectors.map(person => `<option value="${escapeHtml(person.user_id)}">${escapeHtml(person.email)}</option>`).join('');
+}
+
+async function loadInspections() {
+  const status = document.getElementById('status-filter').value;
+  const { data, error } = await fetchInspections({ status, perPage: 50 });
+  const tbody = document.getElementById('inspection-table-body');
+  const countBadge = document.getElementById('inspection-count');
+
+  if (error) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--gray-500);padding:2rem;">Could not load inspections.</td></tr>`;
+    countBadge.textContent = '0';
+    return;
+  }
+  if (!data || data.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--gray-500);padding:2rem;">No inspections scheduled.</td></tr>';
+    countBadge.textContent = '0';
+    return;
+  }
+
+  countBadge.textContent = String(data.length);
+  const { data: staff } = await fetchStaffMembers();
+  const emailById = new Map((staff || []).map(person => [person.user_id, person.email]));
+
+  tbody.innerHTML = data.map(row => {
+    const app = row.applications || {};
+    const reassignSelect = row.status === 'completed' || row.status === 'cancelled'
+      ? '—'
+      : `<select class="form-control" data-reassign="${row.id}" style="min-width:11rem;">
+           <option value="">Reassign…</option>
+           ${(staff || []).map(person => `<option value="${escapeHtml(person.user_id)}">${escapeHtml(person.email)}</option>`).join('')}
+         </select>`;
+    return `
+      <tr>
+        <td>
+          <div style="font-weight:600;">${escapeHtml(app.reference_number || '—')}</div>
+          <div style="font-size:.82rem;color:var(--gray-600);">${escapeHtml(app.applicant_name || '')}</div>
+          ${row.findings ? `<details style="margin-top:.35rem;"><summary style="cursor:pointer;font-size:.82rem;">Findings</summary><div style="font-size:.85rem;color:var(--gray-600);padding:.35rem 0;">${escapeHtml(row.findings)}</div></details>` : ''}
+        </td>
+        <td style="font-size:.85rem;">${escapeHtml(emailById.get(row.inspector_id) || row.inspector_id || '—')}</td>
+        <td style="white-space:nowrap;">${formatDateTime(row.scheduled_at)}</td>
+        <td><span class="badge ${getInspectionStatusBadgeClass(row.status)}">${escapeHtml(row.status.replace(/_/g, ' '))}</span></td>
+        <td><span class="badge ${getResultBadgeClass(row.result)}">${row.result ? escapeHtml(row.result) : '—'}</span></td>
+        <td style="white-space:nowrap;">
+          ${reassignSelect}
+          ${row.status === 'completed' || row.status === 'cancelled' ? '' : `
+            <button class="btn btn-sm btn-outline" data-reschedule="${row.id}">Reschedule</button>
+            <button class="btn btn-sm btn-outline" data-cancel="${row.id}">Cancel</button>
+          `}
+        </td>
+      </tr>`;
+  }).join('');
+
+  bindRowActions(tbody);
+}
+
+function bindRowActions(tbody) {
+  tbody.querySelectorAll('button[data-reschedule]').forEach(button => {
+    button.addEventListener('click', async () => {
+      const id = button.dataset.reschedule;
+      const value = prompt('New date & time (YYYY-MM-DDTHH:MM):');
+      if (!value) return;
+      const { error } = await updateInspection(id, { scheduled_at: new Date(value).toISOString() });
+      if (error) return showToast(error.message || 'Could not reschedule.', 'error');
+      showToast('Inspection rescheduled.');
+      await loadInspections();
+    });
+  });
+
+  tbody.querySelectorAll('select[data-reassign]').forEach(select => {
+    select.addEventListener('change', async () => {
+      const id = select.dataset.reassign;
+      if (!select.value) return;
+      const { error } = await updateInspection(id, { inspector_id: select.value });
+      if (error) return showToast(error.message || 'Could not reassign.', 'error');
+      showToast('Inspector reassigned.');
+      await loadInspections();
+    });
+  });
+
+  tbody.querySelectorAll('button[data-cancel]').forEach(button => {
+    button.addEventListener('click', async () => {
+      const id = button.dataset.cancel;
+      if (!confirm('Cancel this inspection?')) return;
+      const { error } = await updateInspection(id, { status: 'cancelled' });
+      if (error) return showToast(error.message || 'Could not cancel.', 'error');
+      showToast('Inspection cancelled.');
+      await loadInspections();
+    });
+  });
+}
+
+document.getElementById('btn-lookup').addEventListener('click', async () => {
+  const reference = document.getElementById('inspection-reference').value.trim();
+  const result = document.getElementById('lookup-result');
+  selectedApplication = null;
+
+  if (!reference) {
+    result.textContent = 'Enter a reference number first.';
+    return;
+  }
+
+  const { data, error } = await fetchByReferenceNumber(reference);
+  if (error || !data) {
+    result.textContent = 'Application not found for that reference number.';
+    return;
+  }
+
+  selectedApplication = data;
+  result.innerHTML = `<strong>${escapeHtml(data.applicant_name)}</strong> — ${escapeHtml((data.application_type || '').replace(/_/g, ' '))}`;
+});
+
+document.getElementById('btn-create-inspection').addEventListener('click', async () => {
+  if (!selectedApplication) return showToast('Look up the application first.', 'error');
+
+  const inspectorId = document.getElementById('inspector-select').value;
+  const scheduledAt = document.getElementById('inspection-date').value;
+  const location = document.getElementById('inspection-location').value.trim();
+  const notes = document.getElementById('inspection-notes').value.trim();
+
+  if (!inspectorId) return showToast('Select an inspector.', 'error');
+  if (!scheduledAt) return showToast('Pick a date and time.', 'error');
+
+  const { error } = await scheduleInspection(selectedApplication.id, {
+    inspector_id: inspectorId,
+    scheduled_at: new Date(scheduledAt).toISOString(),
+    location,
+    notes,
+  });
+
+  if (error) return showToast(error.message || 'Could not schedule the inspection.', 'error');
+
+  showToast('Inspection scheduled.');
+  selectedApplication = null;
+  document.getElementById('inspection-reference').value = '';
+  document.getElementById('lookup-result').textContent = 'Look up the application by its reference number.';
+  document.getElementById('inspection-date').value = '';
+  document.getElementById('inspection-location').value = '';
+  document.getElementById('inspection-notes').value = '';
+  await loadInspections();
+});
+
+document.getElementById('status-filter').addEventListener('change', loadInspections);
+
+// Sidebar toggle + logout (same behavior as the other admin pages).
+document.getElementById('sidebar-toggle')?.addEventListener('click', () => {
+  document.querySelector('.sidebar')?.classList.toggle('open');
+});
+document.getElementById('btn-logout')?.addEventListener('click', async () => {
+  const { getSupabaseClient } = await import('../js/supabase.js');
+  const sb = getSupabaseClient();
+  if (sb) await sb.auth.signOut();
+  window.location.href = 'login.html';
+});
+</script>
+</body>
+</html>
