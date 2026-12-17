@@ -64,6 +64,30 @@ create table if not exists public.application_details (
 create index if not exists idx_app_details_application_id
   on public.application_details (application_id);
 
+-- ── Table: inspections ─────────────────────────────────────
+-- Sanitary inspections scheduled by admin, executed by an assigned inspector.
+-- Created before uploaded_files, whose inspection_id FK references this table.
+create table if not exists public.inspections (
+  id             uuid        primary key default gen_random_uuid(),
+  application_id uuid        not null references public.applications(id) on delete cascade,
+  inspector_id   uuid        not null references auth.users(id) on delete cascade,
+  scheduled_at   timestamptz not null,
+  location       text        default '',
+  notes          text        default '',
+  status         text        not null default 'scheduled'
+                               check (status in ('scheduled','in_progress','completed','cancelled')),
+  result         text        check (result is null or result in ('pass','fail')),
+  findings       text        default '',
+  created_at     timestamptz not null default now(),
+  completed_at   timestamptz
+);
+
+create index if not exists idx_inspections_application_id
+  on public.inspections (application_id);
+
+create index if not exists idx_inspections_inspector_id
+  on public.inspections (inspector_id, scheduled_at);
+
 -- ── Table: uploaded_files ────────────────────────────────────
 create table if not exists public.uploaded_files (
   id             uuid        primary key default gen_random_uuid(),
@@ -114,29 +138,6 @@ create table if not exists public.feedback (
 
 create index if not exists idx_feedback_application_id
   on public.feedback (application_id);
-
--- ── Table: inspections ─────────────────────────────────────
--- Sanitary inspections scheduled by admin, executed by an assigned inspector.
-create table if not exists public.inspections (
-  id             uuid        primary key default gen_random_uuid(),
-  application_id uuid        not null references public.applications(id) on delete cascade,
-  inspector_id   uuid        not null references auth.users(id) on delete cascade,
-  scheduled_at   timestamptz not null,
-  location       text        default '',
-  notes          text        default '',
-  status         text        not null default 'scheduled'
-                               check (status in ('scheduled','in_progress','completed','cancelled')),
-  result         text        check (result is null or result in ('pass','fail')),
-  findings       text        default '',
-  created_at     timestamptz not null default now(),
-  completed_at   timestamptz
-);
-
-create index if not exists idx_inspections_application_id
-  on public.inspections (application_id);
-
-create index if not exists idx_inspections_inspector_id
-  on public.inspections (inspector_id, scheduled_at);
 
 -- ── Table: report_complaints ─────────────────────────────────
 create table if not exists public.report_complaints (
