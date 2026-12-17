@@ -10,12 +10,15 @@
 
 import { getSupabaseClient } from './supabase.js';
 import { generateReferenceNumber, saveLocal, loadLocal } from './utils.js';
+import { normalizeInspectionRecord, INSPECTION_SCHEDULED_STATUS, INSPECTION_COMPLETED_STATUS } from './inspections.js';
 
 // ─── Demo / offline store ─────────────────────────────────────────────────────
 const STORE_KEY = 'rhu_applications';
 const REPORT_COMPLAINTS_KEY = 'rhu_report_complaints';
 const SEMINARS_KEY = 'rhu_seminars';
 const SEMINAR_ATTENDEES_KEY = 'rhu_seminar_attendees';
+const INSPECTIONS_KEY = 'rhu_inspections';
+const STAFF_KEY = 'rhu_staff_members';
 const API_BASE = '/api';
 const ACCESS_TOKEN_STORE_KEY = 'rhu_application_access_tokens';
 const ALLOWED_UPLOAD_MIME_TYPES = new Set([
@@ -38,6 +41,10 @@ function _loadSeminars() { return loadLocal(SEMINARS_KEY, []); }
 function _saveSeminars(rows) { saveLocal(SEMINARS_KEY, rows); }
 function _loadSeminarAttendees() { return loadLocal(SEMINAR_ATTENDEES_KEY, []); }
 function _saveSeminarAttendees(rows) { saveLocal(SEMINAR_ATTENDEES_KEY, rows); }
+function _loadInspections() { return loadLocal(INSPECTIONS_KEY, []); }
+function _saveInspections(rows) { saveLocal(INSPECTIONS_KEY, rows); }
+function _loadStaff() { return loadLocal(STAFF_KEY, []); }
+function _saveStaff(rows) { saveLocal(STAFF_KEY, rows); }
 
 // Logs store key for offline mode
 const LOGS_KEY = 'rhu_logs';
@@ -104,8 +111,8 @@ async function buildApiHeaders(referenceNumber = '') {
  */
 async function logAdminAction(action, details = {}) {
   const sb = getSupabaseClient();
-  const { data: { session } } = await sb?.auth?.getSession() ?? {};
-  const actor = session?.user?.email || 'unknown';
+  const { data } = (sb ? await sb.auth.getSession() : {}) ?? {};
+  const actor = data?.session?.user?.email || 'unknown';
   const payload = {
     actor_type: 'admin',
     actor_identifier: actor,
@@ -308,6 +315,8 @@ function normalizeApplicationRecord(record) {
       : [];
   const seminarRows = Array.isArray(record.seminars) ? record.seminars : [];
   const seminarDetails = record.seminar_details || record.seminar || seminarRows[0] || null;
+  const inspectionRows = Array.isArray(record.inspections) ? record.inspections : [];
+  const inspectionDetails = record.inspection_details || record.inspection || inspectionRows[0] || null;
   return {
     ...record,
     fee_amount: record.fee_amount === null || record.fee_amount === undefined
@@ -320,6 +329,9 @@ function normalizeApplicationRecord(record) {
     seminars: seminarRows,
     seminar_details: seminarDetails,
     seminar: seminarDetails,
+    inspections: inspectionRows,
+    inspection_details: inspectionDetails,
+    inspection: inspectionDetails,
   };
 }
 
@@ -650,7 +662,7 @@ async function fetchApplicationById(id) {
   if (sb) {
     const { data, error } = await sb
       .from('applications')
-      .select('id, reference_number, applicant_name, contact_info, application_type, fee_amount, fee_category, status, created_at, updated_at, application_details(*), uploaded_files(*), feedback(*), seminars(*)')
+      .select('id, reference_number, applicant_name, contact_info, application_type, fee_amount, fee_category, status, created_at, updated_at, application_details(*), uploaded_files(*), feedback(*), seminars(*), inspections(*)')
       .eq('id', id)
       .single();
     return { data: normalizeApplicationRecord(data), error };
@@ -1006,6 +1018,329 @@ async function updateSeminarAttendeeStatus(attendeeId, attendanceStatus) {
   return { data: attendees[idx], error: null };
 }
 
+// ─── Inspections ─────────────────────────────────────────────────────────────
+
+const INSPECTION_SELECT = '*, applications(reference_number, applicant_name, application_type)';
+
+function _demoApplicationFor(applicationId) {
+  const rows = _loadStore();
+  return rows.find(r => r.id === applicationId) || null;
+}
+
+function _demoInspectionWithApp(row) {
+  if (!row) return null;
+  const app = _demoApplicationFor(row.application_id);
+  return {
+    ...row,
+    applications: app
+      ? { reference_number: app.reference_number, applicant_name: app.applicant_name, application_type: app.application_type }
+      : null,
+  };
+}
+
+function _seedDemoStaff() {
+  const staff = _loadStaff();
+  if (staff.length > 0) return staff;
+  const seeded = [
+    { user_id: 'demo-admin', email: 'admin@demo.local', role: 'admin', active: true, created_at: new Date().toISOString() },
+    { user_id: 'demo-inspector', email: 'inspector@demo.local', role: 'inspector', active: true, created_at: new Date().toISOString() },
+  ];
+  _saveStaff(seeded);
+  return seeded;
+}
+
+/**
+ * Schedule an inspection for an application (admin use).
+ * @param {string} applicationId
+ * @param {{ inspector_id: string, scheduled_at: string, location?: string, notes?: string }} payload
+ */
+async function scheduleInspection(applicationId, payload = {}) {
+  const { inspector_id, scheduled_at, location = '', notes = '' } = payload;
+  if (!inspector_id || !scheduled_at) {
+    return { data: null, error: { message: 'Inspector and date are required.' } };
+  }
+
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb
+      .from('inspections')
+      .insert({ application_id: applicationId, inspector_id, scheduled_at, location, notes })
+      .select()
+      .single();
+
+    if (error) return { data: null, error };
+
+    await sb.from('applications').update({ status: INSPECTION_SCHEDULED_STATUS }).eq('id', applicationId);
+    const appRec = await fetchApplicationById(applicationId);
+    await logAdminAction('Scheduled inspection', {
+      applicationId,
+      reference_number: appRec?.data?.reference_number || null,
+      inspector_id,
+      scheduled_at,
+      location,
+      notes,
+    });
+    return { data, error: null };
+  }
+
+  const record = {
+    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    application_id: applicationId,
+    inspector_id,
+    scheduled_at,
+    location,
+    notes,
+    status: 'scheduled',
+    result: null,
+    findings: '',
+    completed_at: null,
+    created_at: new Date().toISOString(),
+  };
+
+  const inspections = _loadInspections();
+  inspections.push(record);
+  _saveInspections(inspections);
+
+  const rows = _loadStore();
+  const appRow = rows.find(r => r.id === applicationId);
+  if (appRow) {
+    appRow.status = INSPECTION_SCHEDULED_STATUS;
+    appRow.inspection_details = { ...record };
+    _saveStore(rows);
+  }
+
+  await logAdminAction('Scheduled inspection', {
+    applicationId,
+    inspector_id,
+    scheduled_at,
+    location,
+    notes,
+  });
+  return { data: record, error: null };
+}
+
+/**
+ * List inspections with their application summary (admin use).
+ * @param {{ search?: string, status?: string, page?: number, perPage?: number }} options
+ */
+async function fetchInspections({ search = '', status = '', page = 1, perPage = 15 } = {}) {
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    let query = sb
+      .from('inspections')
+      .select(INSPECTION_SELECT)
+      .order('scheduled_at', { ascending: false })
+      .range((page - 1) * perPage, page * perPage - 1);
+
+    if (status) query = query.eq('status', status);
+    if (search) query = query.or(`applications.reference_number.ilike.%${search}%,location.ilike.%${search}%`);
+
+    const { data, error } = await query;
+    return { data: data || [], error };
+  }
+
+  let rows = _loadInspections().map(_demoInspectionWithApp);
+  if (status) rows = rows.filter(row => row.status === status);
+  if (search) {
+    const q = search.toLowerCase();
+    rows = rows.filter(row =>
+      (row.applications?.reference_number || '').toLowerCase().includes(q) ||
+      (row.location || '').toLowerCase().includes(q)
+    );
+  }
+
+  const start = (page - 1) * perPage;
+  return { data: rows.slice(start, start + perPage), error: null };
+}
+
+/**
+ * Fetch one inspection with its application summary.
+ * @param {string} id
+ */
+async function fetchInspectionById(id) {
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb.from('inspections').select(INSPECTION_SELECT).eq('id', id).single();
+    return { data, error };
+  }
+
+  const row = _loadInspections().find(item => item.id === id);
+  return { data: _demoInspectionWithApp(row), error: row ? null : { message: 'Inspection not found.' } };
+}
+
+/**
+ * Fetch inspections assigned to one inspector, upcoming first (inspector app).
+ * @param {string} inspectorId
+ */
+async function fetchMyInspections(inspectorId) {
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb
+      .from('inspections')
+      .select(INSPECTION_SELECT)
+      .eq('inspector_id', inspectorId)
+      .order('scheduled_at', { ascending: true });
+    return { data: data || [], error };
+  }
+
+  const rows = _loadInspections()
+    .filter(row => row.inspector_id === inspectorId)
+    .sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)))
+    .map(_demoInspectionWithApp);
+  return { data: rows, error: null };
+}
+
+/**
+ * Update an inspection (reschedule, reassign, start, cancel — admin use).
+ * @param {string} id
+ * @param {{ inspector_id?: string, scheduled_at?: string, location?: string, notes?: string, status?: string }} updates
+ */
+async function updateInspection(id, updates = {}) {
+  const allowed = ['inspector_id', 'scheduled_at', 'location', 'notes', 'status'];
+  const payload = {};
+  for (const key of allowed) {
+    if (updates[key] !== undefined && updates[key] !== null) payload[key] = updates[key];
+  }
+  if (Object.keys(payload).length === 0) {
+    return { data: null, error: { message: 'Nothing to update.' } };
+  }
+
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb.from('inspections').update(payload).eq('id', id).select().single();
+    if (error) return { data: null, error };
+
+    if (payload.status) {
+      await logAdminAction('Updated inspection', { inspectionId: id, ...payload });
+    }
+    return { data, error: null };
+  }
+
+  const inspections = _loadInspections();
+  const idx = inspections.findIndex(row => row.id === id);
+  if (idx === -1) return { data: null, error: { message: 'Inspection not found.' } };
+
+  inspections[idx] = { ...inspections[idx], ...payload };
+  _saveInspections(inspections);
+
+  const rows = _loadStore();
+  const appRow = rows.find(r => r.id === inspections[idx].application_id);
+  if (appRow) {
+    appRow.inspection_details = { ...inspections[idx] };
+    _saveStore(rows);
+  }
+
+  if (payload.status) {
+    await logAdminAction('Updated inspection', { inspectionId: id, ...payload });
+  }
+  return { data: inspections[idx], error: null };
+}
+
+/**
+ * Complete an inspection with its result and findings (inspector app / sync queue).
+ * Conditional update: only a scheduled or in-progress inspection can be completed,
+ * so a cancelled/reassigned inspection surfaces as a conflict instead of being
+ * silently overwritten.
+ * @param {{ id: string, application_id: string }} inspection
+ * @param {{ result: 'pass'|'fail', findings?: string }} payload
+ * @returns {Promise<{ data: object|null, error: object|null, conflict: boolean }>}
+ */
+async function completeInspection(inspection, payload = {}) {
+  const { result, findings = '' } = payload;
+  if (!inspection?.id || !inspection?.application_id) {
+    return { data: null, error: { message: 'Inspection and application are required.' }, conflict: false };
+  }
+  if (result !== 'pass' && result !== 'fail') {
+    return { data: null, error: { message: 'A pass or fail result is required.' }, conflict: false };
+  }
+
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb
+      .from('inspections')
+      .update({ status: 'completed', result, findings, completed_at: new Date().toISOString() })
+      .eq('id', inspection.id)
+      .in('status', ['scheduled', 'in_progress'])
+      .select()
+      .maybeSingle();
+
+    if (error) return { data: null, error, conflict: false };
+    if (!data) return { data: null, error: null, conflict: true };
+
+    await sb.from('applications').update({ status: INSPECTION_COMPLETED_STATUS }).eq('id', inspection.application_id);
+    const appRec = await fetchApplicationById(inspection.application_id);
+    await logAdminAction('Completed inspection', {
+      applicationId: inspection.application_id,
+      reference_number: appRec?.data?.reference_number || null,
+      inspectionId: inspection.id,
+      result,
+    });
+    return { data, error: null, conflict: false };
+  }
+
+  const inspections = _loadInspections();
+  const idx = inspections.findIndex(row => row.id === inspection.id);
+  if (idx === -1) return { data: null, error: { message: 'Inspection not found.' }, conflict: false };
+  if (!['scheduled', 'in_progress'].includes(inspections[idx].status)) {
+    return { data: null, error: null, conflict: true };
+  }
+
+  inspections[idx] = {
+    ...inspections[idx],
+    status: 'completed',
+    result,
+    findings,
+    completed_at: new Date().toISOString(),
+  };
+  _saveInspections(inspections);
+
+  const rows = _loadStore();
+  const appRow = rows.find(r => r.id === inspection.application_id);
+  if (appRow) {
+    appRow.status = INSPECTION_COMPLETED_STATUS;
+    appRow.inspection_details = { ...inspections[idx] };
+    _saveStore(rows);
+  }
+
+  await logAdminAction('Completed inspection', {
+    applicationId: inspection.application_id,
+    inspectionId: inspection.id,
+    result,
+  });
+  return { data: inspections[idx], error: null, conflict: false };
+}
+
+/**
+ * List active staff, optionally by role (admin console).
+ * @param {{ role?: string }} options
+ */
+async function fetchStaffMembers({ role = '' } = {}) {
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    let query = sb
+      .from('staff_members')
+      .select('user_id, email, role, active')
+      .eq('active', true)
+      .order('email', { ascending: true });
+
+    if (role) query = query.eq('role', role);
+
+    const { data, error } = await query;
+    return { data: data || [], error };
+  }
+
+  let rows = _seedDemoStaff();
+  if (role) rows = rows.filter(row => row.role === role);
+  return { data: rows, error: null };
+}
+
 /**
  * Update the status of an application (admin use).
  * @param {string} id
@@ -1228,16 +1563,19 @@ async function uploadFile(applicationId, file, onProgress, options = {}) {
   }
 
   const apiHeaders = await buildApiHeaders(options.referenceNumber || '');
+  const signBody = {
+    applicationId,
+    fileName: storedFileName,
+    fileType: processedFile.type,
+    fileSize: processedFile.size,
+  };
+  if (options.inspectionId) signBody.inspectionId = options.inspectionId;
+
   const signResult = await tryApi('/uploads/sign', {
     method: 'POST',
     headers: apiHeaders,
     treat404AsUnavailable: false,
-    body: JSON.stringify({
-      applicationId,
-      fileName: storedFileName,
-      fileType: processedFile.type,
-      fileSize: processedFile.size,
-    }),
+    body: JSON.stringify(signBody),
   });
 
   if (signResult.available) {
@@ -1247,18 +1585,21 @@ async function uploadFile(applicationId, file, onProgress, options = {}) {
 
     try {
       await uploadViaSignedUrl(signResult.data.uploadUrl, processedFile, onProgress);
+      const completeBody = {
+        sessionId: signResult.data.sessionId,
+        applicationId,
+        fileName: storedFileName,
+        fileType: processedFile.type,
+        fileSize: processedFile.size,
+        filePath: signResult.data.path,
+      };
+      if (options.inspectionId) completeBody.inspectionId = options.inspectionId;
+
       const completeResult = await tryApi('/uploads/complete', {
         method: 'POST',
         headers: apiHeaders,
         treat404AsUnavailable: false,
-        body: JSON.stringify({
-          sessionId: signResult.data.sessionId,
-          applicationId,
-          fileName: storedFileName,
-          fileType: processedFile.type,
-          fileSize: processedFile.size,
-          filePath: signResult.data.path,
-        }),
+        body: JSON.stringify(completeBody),
       });
 
       if (!completeResult.available) {
@@ -1414,6 +1755,13 @@ export { fetchLogs, logAdminAction, logPublicAction,
   createSeminar,
   addSeminarAttendee,
   updateSeminarAttendeeStatus,
+  scheduleInspection,
+  fetchInspections,
+  fetchInspectionById,
+  fetchMyInspections,
+  updateInspection,
+  completeInspection,
+  fetchStaffMembers,
   updateApplicationStatus,
   addFeedback,
   deleteApplicationFile,
