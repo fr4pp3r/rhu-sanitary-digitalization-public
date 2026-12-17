@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inspector – NARRA MUNICIPAL HEALTH OFFICE</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+</head>
+<body style="background:var(--gray-100);">
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<div style="max-width:720px;margin:0 auto;padding:1rem;">
+
+  <header style="display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin-bottom:.75rem;">
+    <div style="display:flex;align-items:center;gap:.6rem;">
+      <img src="./assets/logo/Narra-MHO.png" alt="NARRA MHO" style="height:34px;" />
+      <div>
+        <div style="font-weight:700;">Field Inspections</div>
+        <div id="inspector-email" style="font-size:.78rem;color:var(--gray-600);"></div>
+      </div>
+    </div>
+    <a href="./admin/dashboard.html" id="admin-console-link" style="font-size:.85rem;display:none;">Admin console →</a>
+  </header>
+
+  <div id="connection-bar" class="card" style="margin-bottom:.75rem;">
+    <div class="card-body" style="padding:.75rem 1rem;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;">
+      <span id="online-pill" class="badge badge-approved">Online</span>
+      <span id="pending-count" class="badge badge-payment">0 pending sync</span>
+      <button id="btn-sync" class="btn btn-primary btn-sm" style="margin-left:auto;">Sync now</button>
+    </div>
+  </div>
+
+  <section id="list-view">
+    <div id="inspection-list" style="display:grid;gap:.6rem;">
+      <div class="card"><div class="card-body" style="color:var(--gray-500);">Loading inspections…</div></div>
+    </div>
+  </section>
+
+  <section id="detail-view" hidden>
+    <button id="btn-back" class="btn btn-outline btn-sm" style="margin-bottom:.75rem;">← My Inspections</button>
+    <div class="card" style="margin-bottom:.75rem;">
+      <div class="card-body" id="detail-summary"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:.75rem;">
+      <div class="card-header">Requirements submitted by the applicant</div>
+      <div class="card-body" id="detail-docs" style="font-size:.9rem;">Requires internet — loading…</div>
+    </div>
+
+    <div class="card" style="margin-bottom:.75rem;">
+      <div class="card-header">Inspection report</div>
+      <div class="card-body">
+        <div class="form-group">
+          <label for="findings-input">Findings</label>
+          <textarea id="findings-input" class="form-control" rows="5" placeholder="Observations on site"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="result-select">Result</label>
+          <select id="result-select" class="form-control">
+            <option value="">Not set yet</option>
+            <option value="pass">Pass</option>
+            <option value="fail">Fail</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="photo-input">Photos</label>
+          <input id="photo-input" type="file" accept="image/*" multiple capture="environment" class="form-control" />
+          <div id="photo-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:.5rem;margin-top:.6rem;"></div>
+        </div>
+        <div style="display:flex;gap:.6rem;flex-wrap:wrap;">
+          <button id="btn-save-draft" class="btn btn-outline">Save Draft</button>
+          <button id="btn-mark-done" class="btn btn-primary">Mark as Done</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<div id="toast-container" class="toast-container"></div>
+
+<script type="module">
+import { requireStaffSession } from './js/auth.js';
+import { getSupabaseClient } from './js/supabase.js';
+import { fetchMyInspections, completeInspection, uploadFile, fetchByReferenceNumber } from './js/db.js';
+import { escapeHtml, formatDateTime, showToast } from './js/utils.js';
+import { getInspectionStatusBadgeClass, getResultBadgeClass, normalizeInspectionRecord, planSyncActions } from './js/inspections.js';
+import { idbPut, idbGetAll, idbGet, INSPECTIONS_STORE } from './js/idb.js';
+
+let identity = { uid: 'demo-inspector', email: 'demo@local', demo: true };
+let selectedId = null;
+let syncing = false;
+
+const syncBadge = { synced: '', draft: 'badge-pending', pending_sync: 'badge-payment', conflict: 'badge-rejected' };
+
+// ── Boot ─────────────────────────────────────────────────────────────────────
+(async () => {
+  const auth = await requireStaffSession();
+  if (!auth) return;
+
+  identity = auth.demo
+    ? { uid: 'demo-inspector', email: auth.email, demo: true }
+    : { uid: (await getSessionUserId()), email: auth.email, demo: false };
+
+  document.getElementById('inspector-email').textContent = identity.email;
+  if (auth.role !== 'inspector') document.getElementById('admin-console-link').style.display = '';
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  updateConnectionBar();
+  await renderList();
+  if (navigator.onLine) {
+    await refreshFromServer();
+    await syncAll();
+  }
+})();
+
+async function getSessionUserId() {
+  const sb = getSupabaseClient();
+  const { data } = await sb.auth.getUser();
+  return data?.user?.id || 'demo-inspector';
+}
+
+// ── Data: pull + merge ───────────────────────────────────────────────────────
+async function refreshFromServer() {
+  if (!navigator.onLine) return;
+  const { data } = await fetchMyInspections(identity.uid);
+  const existing = new Map((await idbGetAll(INSPECTIONS_STORE)).map(row => [row.id, row]));
+
+  for (const serverRow of (data || [])) {
+    const clean = normalizeInspectionRecord(serverRow);
+    const local = existing.get(clean.id);
+    const record = {
+      ...clean,
+      applications: serverRow.applications || null,
+      files: [],
+      findings: clean.findings || '',
+      result: clean.result || null,
+      local_status: 'synced',
+    };
+
+    if (local) {
+      // Preserve field work when the server copy was pulled before it was made.
+      if (local.local_status !== 'synced') {
+        record.local_status = local.local_status;
+        record.findings = local.findings || clean.findings || '';
+        record.result = local.result || clean.result || null;
+        record.files = local.files || [];
+        record.completed_at = local.completed_at || null;
+      } else {
+        record.files = [];
+      }
+    }
+    await idbPut(INSPECTIONS_STORE, record);
+  }
+
+  await renderList();
+}
+
+// ── Render: list ─────────────────────────────────────────────────────────────
+async function renderList() {
+  const records = (await idbGetAll(INSPECTIONS_STORE))
+    .sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)));
+  const container = document.getElementById('inspection-list');
+
+  const pending = records.filter(row => row.local_status === 'pending_sync').length;
+  document.getElementById('pending-count').textContent = `${pending} pending sync`;
+
+  if (records.length === 0) {
+    container.innerHTML = `
+      <div class="card"><div class="card-body" style="color:var(--gray-500);">
+        No inspections assigned to you yet. New assignments appear here when you are online.
+      </div></div>`;
+    return;
+  }
+
+  container.innerHTML = records.map(row => {
+    const app = row.applications || {};
+    const localBadge = syncBadge[row.local_status]
+      ? `<span class="badge ${syncBadge[row.local_status]}">${escapeHtml(row.local_status.replace(/_/g, ' '))}</span>`
+      : '';
+    return `
+      <div class="card" data-open="${row.id}" style="cursor:pointer;">
+        <div class="card-body" style="padding:.85rem 1rem;">
+          <div style="display:flex;justify-content:space-between;gap:.5rem;align-items:baseline;flex-wrap:wrap;">
+            <strong>${escapeHtml(app.applicant_name || 'Applicant')}</strong>
+            <span style="font-size:.8rem;color:var(--gray-600);">${escapeHtml(app.reference_number || '')}</span>
+          </div>
+          <div style="font-size:.85rem;color:var(--gray-600);margin:.2rem 0;">
+            ${escapeDateTime(row.scheduled_at)}${row.location ? ` • ${escapeHtml(row.location)}` : ''}
+          </div>
+          <div style="display:flex;gap:.4rem;flex-wrap:wrap;">
+            <span class="badge ${getInspectionStatusBadgeClass(row.status)}">${escapeHtml(row.status.replace(/_/g, ' '))}</span>
+            ${row.result ? `<span class="badge ${getResultBadgeClass(row.result)}">${escapeHtml(row.result)}</span>` : ''}
+            ${localBadge}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+
+  container.querySelectorAll('[data-open]').forEach(card => {
+    card.addEventListener('click', () => openDetail(card.dataset.open));
+  });
+}
+
+function escapeDateTime(value) {
+  return value ? formatDateTime(value) : '—';
+}
+
+// ── Render: detail ───────────────────────────────────────────────────────────
+async function openDetail(id) {
+  const record = await idbGet(INSPECTIONS_STORE, id);
+  if (!record) return;
+
+  selectedId = id;
+  document.getElementById('list-view').hidden = true;
+  document.getElementById('detail-view').hidden = false;
+
+  const app = record.applications || {};
+  const conflictNote = record.local_status === 'conflict'
+    ? `<div class="alert alert-danger" style="margin-top:.6rem;">This inspection was reassigned or cancelled on the server while you were offline. Your saved findings are kept below — contact the admin before re-submitting.</div>`
+    : '';
+  const pendingNote = record.local_status === 'pending_sync'
+    ? `<span class="badge badge-payment">Pending sync — will upload when online</span>`
+    : '';
+
+  document.getElementById('detail-summary').innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:.5rem;align-items:baseline;flex-wrap:wrap;">
+      <h2 style="margin:0;font-size:1.1rem;">${escapeHtml(app.applicant_name || 'Applicant')}</h2>
+      ${pendingNote}
+    </div>
+    <div style="font-size:.88rem;color:var(--gray-600);margin-top:.3rem;">
+      ${escapeHtml(app.reference_number || '')} • ${escapeHtml((app.application_type || '').replace(/_/g, ' '))}
+    </div>
+    <div style="font-size:.88rem;color:var(--gray-600);">
+      ${escapeDateTime(record.scheduled_at)}${record.location ? ` • ${escapeHtml(record.location)}` : ''}
+    </div>
+    ${record.notes ? `<div style="font-size:.88rem;margin-top:.4rem;">Instructions: ${escapeHtml(record.notes)}</div>` : ''}
+    ${conflictNote}`;
+
+  document.getElementById('findings-input').value = record.findings || '';
+  document.getElementById('result-select').value = record.result || '';
+  renderPhotos(record);
+
+  loadRequirementDocs(record);
+}
+
+function renderPhotos(record) {
+  const grid = document.getElementById('photo-grid');
+  const files = Array.isArray(record.files) ? record.files : [];
+  grid.innerHTML = files.length === 0
+    ? '<span style="grid-column:1/-1;color:var(--gray-500);font-size:.85rem;">No photos captured yet.</span>'
+    : files.map((entry, index) => `
+      <div style="position:relative;">
+        <img src="${URL.createObjectURL(entry.file)}" alt="${escapeHtml(entry.fileName)}"
+             style="width:100%;height:96px;object-fit:cover;border-radius:6px;" />
+        <span class="badge ${entry.uploaded ? 'badge-approved' : 'badge-payment'}"
+              style="position:absolute;bottom:4px;right:4px;font-size:.65rem;">${entry.uploaded ? '✓' : 'queued'}</span>
+      </div>`).join('');
+}
+
+async function loadRequirementDocs(record) {
+  const box = document.getElementById('detail-docs');
+  if (!navigator.onLine) {
+    box.innerHTML = '<span style="color:var(--gray-500);">Requires internet — reconnect to view the submitted requirements.</span>';
+    return;
+  }
+
+  const reference = record.applications?.reference_number;
+  if (!reference) {
+    box.innerHTML = '<span style="color:var(--gray-500);">Application details unavailable.</span>';
+    return;
+  }
+
+  const { data, error } = await fetchByReferenceNumber(reference);
+  const files = (data && !error) ? (data.uploaded_files || []) : null;
+  if (!files) {
+    box.innerHTML = '<span style="color:var(--gray-500);">Could not load the submitted requirements.</span>';
+    return;
+  }
+  if (files.length === 0) {
+    box.innerHTML = '<span style="color:var(--gray-500);">No files submitted with this application.</span>';
+    return;
+  }
+
+  box.innerHTML = files.map(file => {
+    const url = file.file_url || null;
+    return `<div style="display:flex;justify-content:space-between;gap:.5rem;padding:.3rem 0;border-bottom:1px solid var(--gray-200);">
+      <span>${escapeHtml(file.file_name || 'File')}</span>
+      ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">View</a>` : ''}
+    </div>`;
+  }).join('');
+}
+
+// ── Edits: photos, draft, done ───────────────────────────────────────────────
+async function updateSelectedRecord(mutate) {
+  if (!selectedId) return null;
+  const record = await idbGet(INSPECTIONS_STORE, selectedId);
+  if (!record) return null;
+  mutate(record);
+  await idbPut(INSPECTIONS_STORE, record);
+  return record;
+}
+
+document.getElementById('photo-input').addEventListener('change', async event => {
+  const picks = Array.from(event.target.files || []);
+  if (picks.length === 0) return;
+  // Blobs go to IndexedDB immediately — a killed tab must never lose a capture.
+  const record = await updateSelectedRecord(rec => {
+    rec.files = rec.files || [];
+    for (const file of picks) {
+      rec.files.push({ file, fileName: file.name, fileType: file.type, uploaded: false });
+    }
+  });
+  document.getElementById('photo-input').value = '';
+  renderPhotos(record);
+  showToast(`${picks.length} photo(s) saved on this device.`);
+});
+
+document.getElementById('btn-save-draft').addEventListener('click', async () => {
+  const findings = document.getElementById('findings-input').value;
+  const result = document.getElementById('result-select').value || null;
+  await updateSelectedRecord(rec => {
+    rec.findings = findings;
+    rec.result = result;
+    if (rec.local_status === 'synced' || !rec.local_status) rec.local_status = 'draft';
+  });
+  showToast('Draft saved on this device.');
+  await renderList();
+});
+
+document.getElementById('btn-mark-done').addEventListener('click', async () => {
+  const findings = document.getElementById('findings-input').value;
+  const result = document.getElementById('result-select').value;
+  if (!result) return showToast('Choose Pass or Fail before marking done.', 'error');
+
+  await updateSelectedRecord(rec => {
+    rec.findings = findings;
+    rec.result = result;
+    rec.completed_at = new Date().toISOString();
+    rec.local_status = 'pending_sync';
+  });
+  showToast('Marked done — syncing when internet returns.');
+  await renderList();
+  document.getElementById('btn-back').click();
+  await syncAll();
+});
+
+document.getElementById('btn-back').addEventListener('click', async () => {
+  document.getElementById('detail-view').hidden = true;
+  document.getElementById('list-view').hidden = false;
+  selectedId = null;
+  await renderList();
+});
+
+// ── Sync engine ──────────────────────────────────────────────────────────────
+document.getElementById('btn-sync').addEventListener('click', async () => {
+  await refreshFromServer();
+  await syncAll();
+});
+
+window.addEventListener('online', async () => {
+  updateConnectionBar();
+  await refreshFromServer();
+  await syncAll();
+});
+window.addEventListener('offline', updateConnectionBar);
+
+function updateConnectionBar() {
+  const pill = document.getElementById('online-pill');
+  if (navigator.onLine) {
+    pill.className = 'badge badge-approved';
+    pill.textContent = 'Online';
+  } else {
+    pill.className = 'badge badge-rejected';
+    pill.textContent = 'Offline';
+  }
+}
+
+async function syncAll() {
+  if (syncing || !navigator.onLine) return;
+  syncing = true;
+
+  try {
+    const pending = (await idbGetAll(INSPECTIONS_STORE))
+      .filter(row => row.local_status === 'pending_sync');
+
+    for (const record of pending) {
+      const actions = planSyncActions(record);
+
+      if (actions.includes('upload-files')) {
+        for (const entry of record.files) {
+          if (entry.uploaded) continue;
+          try {
+            await uploadFile(record.application_id, entry.file, null, { inspectionId: record.id });
+            entry.uploaded = true;
+            await idbPut(INSPECTIONS_STORE, record);
+          } catch {
+            // Keep this record pending; other records still get their chance.
+            entry.uploaded = false;
+            break;
+          }
+        }
+      }
+
+      if (planSyncActions(record).includes('complete-inspection')) {
+        const { error, conflict } = await completeInspection(record, {
+          result: record.result,
+          findings: record.findings,
+        });
+
+        if (conflict) {
+          record.local_status = 'conflict';
+        } else if (error) {
+          record.local_status = record.local_status; // stay pending_sync
+        } else {
+          record.local_status = 'synced';
+          record.status = 'completed';
+        }
+        await idbPut(INSPECTIONS_STORE, record);
+      }
+    }
+  } finally {
+    syncing = false;
+  }
+
+  await renderList();
+  if (selectedId) await openDetail(selectedId);
+}
+</script>
+</body>
+</html>
