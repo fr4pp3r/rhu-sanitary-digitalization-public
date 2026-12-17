@@ -20,7 +20,7 @@ const NOT_AUTHORIZED_REASON = 'not_authorized';
 async function fetchActiveStaffRow(sb, user) {
   const { data, error } = await sb
     .from('staff_members')
-    .select('user_id, email, active')
+    .select('user_id, email, role, active')
     .eq('user_id', user.id)
     .eq('active', true)
     .maybeSingle();
