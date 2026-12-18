@@ -105,6 +105,30 @@ async function buildApiHeaders(referenceNumber = '') {
 }
 
 /**
+ * Best-effort email notification to the applicant about an application
+ * update (POST /api/notify). Never blocks or fails the calling action.
+ * @param {{ type: string, title: string, lines?: string[] }} event
+ * @param {{ referenceNumber?: string, applicationId?: string }} target
+ */
+function notifyApplicant(event, { referenceNumber = '', applicationId = '' } = {}) {
+  if (!referenceNumber && !applicationId) return;
+  const payload = { event };
+  if (referenceNumber) payload.reference_number = referenceNumber;
+  if (applicationId) payload.application_id = applicationId;
+
+  buildApiHeaders()
+    .then(headers => fetch(`${API_BASE}/notify`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    }))
+    .then(resp => {
+      if (!resp.ok) console.warn('notifyApplicant skipped (endpoint):', resp.status);
+    })
+    .catch(error => console.warn('notifyApplicant failed:', error));
+}
+
+/**
  * Log an admin action.
  * @param {string} action - Short description of action.
  * @param {object} [details] - Additional context stored as JSON.
@@ -710,6 +734,16 @@ async function scheduleSeminar(applicationId, payload = {}) {
     return { data: null, error: { message: 'Seminar type and date are required.' } };
   }
 
+  const seminarEvent = {
+    type: 'seminar',
+    title: 'Seminar schedule',
+    lines: [
+      `Seminar: ${seminar_type}`,
+      `Date and time: ${new Date(scheduled_at).toLocaleString()}`,
+      location ? `Location: ${location}` : null,
+      notes ? `Notes: ${notes}` : null,
+    ].filter(Boolean),
+  };
   const sb = getSupabaseClient();
 
   if (sb) {
@@ -750,6 +784,7 @@ async function scheduleSeminar(applicationId, payload = {}) {
       location,
       notes,
     });
+    notifyApplicant(seminarEvent, { referenceNumber: referenceNumber || '', applicationId });
     return { data: seminar, error: null };
   }
 
@@ -795,6 +830,7 @@ async function scheduleSeminar(applicationId, payload = {}) {
     location,
     notes,
   });
+  notifyApplicant(seminarEvent, { referenceNumber: referenceNumber || '', applicationId });
   return { data: seminarRecord, error: null };
 }
 
@@ -835,6 +871,19 @@ async function createSeminar(payload = {}) {
       application_id,
     });
 
+    if (application_id) {
+      notifyApplicant({
+        type: 'seminar',
+        title: 'Seminar schedule',
+        lines: [
+          title ? `Seminar: ${title}` : `Seminar: ${seminar_type}`,
+          `Date and time: ${new Date(scheduled_at).toLocaleString()}`,
+          location ? `Location: ${location}` : null,
+          notes ? `Notes: ${notes}` : null,
+        ].filter(Boolean),
+      }, { applicationId: application_id });
+    }
+
     return { data: seminar, error: null };
   }
 
@@ -871,6 +920,19 @@ async function createSeminar(payload = {}) {
     title,
     application_id,
   });
+
+  if (application_id) {
+    notifyApplicant({
+      type: 'seminar',
+      title: 'Seminar schedule',
+      lines: [
+        title ? `Seminar: ${title}` : `Seminar: ${seminar_type}`,
+        `Date and time: ${new Date(scheduled_at).toLocaleString()}`,
+        location ? `Location: ${location}` : null,
+        notes ? `Notes: ${notes}` : null,
+      ].filter(Boolean),
+    }, { applicationId: application_id });
+  }
 
   return { data: seminarRecord, error: null };
 }
@@ -1060,6 +1122,15 @@ async function scheduleInspection(applicationId, payload = {}) {
     return { data: null, error: { message: 'Inspector and date are required.' } };
   }
 
+  const inspectionEvent = {
+    type: 'inspection',
+    title: 'Inspection schedule',
+    lines: [
+      `Date and time: ${new Date(scheduled_at).toLocaleString()}`,
+      location ? `Location: ${location}` : null,
+      notes ? `Notes: ${notes}` : null,
+    ].filter(Boolean),
+  };
   const sb = getSupabaseClient();
 
   if (sb) {
@@ -1081,6 +1152,7 @@ async function scheduleInspection(applicationId, payload = {}) {
       location,
       notes,
     });
+    notifyApplicant(inspectionEvent, { referenceNumber: appRec?.data?.reference_number || '', applicationId });
     return { data, error: null };
   }
 
@@ -1117,6 +1189,7 @@ async function scheduleInspection(applicationId, payload = {}) {
     location,
     notes,
   });
+  notifyApplicant(inspectionEvent, { applicationId });
   return { data: record, error: null };
 }
 
@@ -1218,6 +1291,17 @@ async function updateInspection(id, updates = {}) {
     if (payload.status) {
       await logAdminAction('Updated inspection', { inspectionId: id, ...payload });
     }
+    if (payload.scheduled_at || payload.location || payload.notes) {
+      notifyApplicant({
+        type: 'inspection',
+        title: 'Inspection schedule update',
+        lines: [
+          payload.scheduled_at ? `New date and time: ${new Date(payload.scheduled_at).toLocaleString()}` : null,
+          payload.location ? `New location: ${payload.location}` : null,
+          payload.notes ? `Notes: ${payload.notes}` : null,
+        ].filter(Boolean),
+      }, { applicationId: data.application_id });
+    }
     return { data, error: null };
   }
 
@@ -1237,6 +1321,17 @@ async function updateInspection(id, updates = {}) {
 
   if (payload.status) {
     await logAdminAction('Updated inspection', { inspectionId: id, ...payload });
+  }
+  if (payload.scheduled_at || payload.location || payload.notes) {
+    notifyApplicant({
+      type: 'inspection',
+      title: 'Inspection schedule update',
+      lines: [
+        payload.scheduled_at ? `New date and time: ${new Date(payload.scheduled_at).toLocaleString()}` : null,
+        payload.location ? `New location: ${payload.location}` : null,
+        payload.notes ? `Notes: ${payload.notes}` : null,
+      ].filter(Boolean),
+    }, { applicationId: inspections[idx].application_id });
   }
   return { data: inspections[idx], error: null };
 }
@@ -1259,6 +1354,14 @@ async function completeInspection(inspection, payload = {}) {
     return { data: null, error: { message: 'A pass or fail result is required.' }, conflict: false };
   }
 
+  const resultEvent = {
+    type: 'inspection_completed',
+    title: 'Inspection completed',
+    lines: [
+      `Result: ${result === 'pass' ? 'PASSED' : 'FAILED'}`,
+      findings ? `Findings: ${findings}` : null,
+    ].filter(Boolean),
+  };
   const sb = getSupabaseClient();
 
   if (sb) {
@@ -1282,6 +1385,7 @@ async function completeInspection(inspection, payload = {}) {
       inspectionId: inspection.id,
       result,
     });
+    notifyApplicant(resultEvent, { referenceNumber: appRec?.data?.reference_number || '', applicationId: inspection.application_id });
     return { data, error: null, conflict: false };
   }
 
@@ -1317,6 +1421,7 @@ async function completeInspection(inspection, payload = {}) {
     inspectionId: inspection.id,
     result,
   });
+  notifyApplicant(resultEvent, { applicationId: inspection.application_id });
   return { data: inspections[idx], error: null, conflict: false };
 }
 
@@ -1406,6 +1511,11 @@ async function createStaffAccount({ email, password, role = 'admin' } = {}) {
  * @param {'pending'|'for_payment'|'seminar_scheduled'|'approved'|'rejected'|'needs_revision'} status
  */
 async function updateApplicationStatus(id, status) {
+  const statusEvent = {
+    type: 'status',
+    title: 'Application status update',
+    lines: [`Your application status is now: ${String(status).replace(/_/g, ' ')}.`],
+  };
   const sb = getSupabaseClient();
 
   if (sb) {
@@ -1419,6 +1529,7 @@ async function updateApplicationStatus(id, status) {
       const { data: appRec } = await fetchApplicationById(id);
       const refNum = appRec?.reference_number || null;
       await logAdminAction(`Updated application status to ${status}`, { reference_number: refNum, newStatus: status });
+      notifyApplicant(statusEvent, { referenceNumber: refNum || '', applicationId: id });
     }
     return { data, error };
   }
@@ -1428,6 +1539,7 @@ async function updateApplicationStatus(id, status) {
   if (idx === -1) return { data: null, error: { message: 'Not found.' } };
   rows[idx].status = status;
   _saveStore(rows);
+  notifyApplicant(statusEvent, { applicationId: id });
   return { data: rows[idx], error: null };
 }
 
@@ -1439,6 +1551,11 @@ async function updateApplicationStatus(id, status) {
 async function addFeedback(applicationId, message) {
   // Log admin feedback addition
   await logAdminAction('Added feedback', { applicationId, message });
+  const feedbackEvent = {
+    type: 'feedback',
+    title: 'New message from the RHU office',
+    lines: [message],
+  };
   const sb = getSupabaseClient();
 
   if (sb) {
@@ -1447,6 +1564,7 @@ async function addFeedback(applicationId, message) {
       .insert({ application_id: applicationId, message })
       .select()
       .single();
+    if (!error) notifyApplicant(feedbackEvent, { applicationId });
     return { data, error };
   }
 
@@ -1458,6 +1576,7 @@ async function addFeedback(applicationId, message) {
   app.feedback = app.feedback || [];
   app.feedback.push(fbRow);
   _saveStore(rows);
+  notifyApplicant(feedbackEvent, { referenceNumber: app.reference_number || '', applicationId });
   return { data: fbRow, error: null };
 }
 
