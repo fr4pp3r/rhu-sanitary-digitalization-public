@@ -1346,6 +1346,61 @@ async function fetchStaffMembers({ role = '' } = {}) {
 }
 
 /**
+ * Create a staff account (admin use). Online mode goes through the
+ * service-role API endpoint; demo mode appends to the localStorage store.
+ * @param {{ email: string, password: string, role?: string }} payload
+ */
+async function createStaffAccount({ email, password, role = 'admin' } = {}) {
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data } = await sb.auth.getSession();
+    const token = data?.session?.access_token;
+    if (!token) return { data: null, error: { message: 'Not signed in.' } };
+
+    try {
+      const response = await fetch(`${API_BASE}/staff`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ email, password, role }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return { data: null, error: { message: payload?.error?.message || 'Failed to create staff account.' } };
+      }
+      return { data: payload.staff || null, error: null };
+    } catch {
+      return { data: null, error: { message: 'Could not reach the staff API. It is only available on the deployed site.' } };
+    }
+  }
+
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail) {
+    return { data: null, error: { message: 'Email is required.' } };
+  }
+
+  const rows = _seedDemoStaff();
+  if (rows.some(row => String(row.email).toLowerCase() === normalizedEmail)) {
+    return { data: null, error: { message: 'An account with that email already exists.' } };
+  }
+
+  const account = {
+    user_id: crypto.randomUUID ? crypto.randomUUID() : `demo-${Date.now()}`,
+    email: normalizedEmail,
+    role,
+    active: true,
+    created_at: new Date().toISOString(),
+  };
+  rows.push(account);
+  _saveStaff(rows);
+  await logAdminAction('Created staff account', { email: normalizedEmail, role });
+  return { data: account, error: null };
+}
+
+/**
  * Update the status of an application (admin use).
  * @param {string} id
  * @param {'pending'|'for_payment'|'seminar_scheduled'|'approved'|'rejected'|'needs_revision'} status
@@ -1766,6 +1821,7 @@ export { fetchLogs, logAdminAction, logPublicAction,
   updateInspection,
   completeInspection,
   fetchStaffMembers,
+  createStaffAccount,
   updateApplicationStatus,
   addFeedback,
   deleteApplicationFile,

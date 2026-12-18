@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Staff – NARRA MUNICIPAL HEALTH OFFICE Admin</title>
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+<body>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<div class="admin-layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <img src="../assets/logo/Narra-MHO.png" alt="NARRA MHO" class="sidebar-logo" />
+      <div>
+        <div style="font-size:.9rem;">NARRA MHO Admin</div>
+        <div style="font-size:.72rem;opacity:.7;">Services Portal</div>
+      </div>
+    </div>
+    <nav class="sidebar-nav" aria-label="Admin navigation">
+      <a href="dashboard.html">
+        <span class="nav-icon">📊</span>
+        <span class="nav-label">Dashboard</span>
+      </a>
+      <a href="applications.html">
+        <span class="nav-icon">📋</span>
+        <span class="nav-label">Applications</span>
+      </a>
+      <a href="reports.html">
+        <span class="nav-icon">📣</span>
+        <span class="nav-label">Reports</span>
+      </a>
+      <a href="seminars.html">
+        <span class="nav-icon">🎓</span>
+        <span class="nav-label">Seminars</span>
+      </a>
+      <a href="inspections.html">
+        <span class="nav-icon">🔎</span>
+        <span class="nav-label">Inspections</span>
+      </a>
+      <a href="services.html">
+        <span class="nav-icon">🛠️</span>
+        <span class="nav-label">Services</span>
+      </a>
+      <a href="logs.html">
+        <span class="nav-icon">📜</span>
+        <span class="nav-label">Logs</span>
+      </a>
+      <a href="staff.html" class="active">
+        <span class="nav-icon">👥</span>
+        <span class="nav-label">Staff</span>
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <button class="btn btn-outline btn-sm btn-block" id="btn-logout" style="color:#fff;border-color:rgba(255,255,255,.5);">Sign Out</button>
+    </div>
+  </aside>
+
+  <div class="admin-main">
+    <div class="admin-topbar">
+      <button id="sidebar-toggle" class="btn btn-outline btn-sm" aria-label="Toggle sidebar menu" aria-expanded="false">☰</button>
+      <h1>Staff Accounts</h1>
+      <span id="admin-email" style="font-size:.88rem; color:var(--gray-600);"></span>
+    </div>
+
+    <div class="admin-content" style="display:grid;grid-template-columns:360px 1fr;gap:1rem;align-items:start;">
+      <div class="card">
+        <div class="card-header">Create Staff Account</div>
+        <div class="card-body">
+          <div class="form-group">
+            <label for="staff-email">Email</label>
+            <input id="staff-email" type="email" class="form-control" placeholder="staff@narra-mho.gov" autocomplete="off" />
+          </div>
+          <div class="form-group">
+            <label for="staff-password">Temporary Password</label>
+            <input id="staff-password" type="password" class="form-control" placeholder="At least 8 characters" autocomplete="new-password" />
+            <div style="font-size:.75rem;color:var(--gray-500);margin-top:.25rem;">Share it securely; there is no self-service reset yet.</div>
+          </div>
+          <div class="form-group">
+            <label for="staff-role">Role</label>
+            <select id="staff-role" class="form-control">
+              <option value="admin">Admin</option>
+              <option value="inspector">Inspector</option>
+            </select>
+          </div>
+          <button class="btn btn-primary btn-block" id="btn-create-staff">Create Account</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Current Staff</span>
+          <span id="staff-count" class="badge badge-pending">0</span>
+        </div>
+        <div class="card-body" style="padding:0;">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Role</th>
+                </tr>
+              </thead>
+              <tbody id="staff-table-body">
+                <tr><td colspan="2" style="text-align:center;color:var(--gray-500);padding:2rem;">Loading staff…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast-container" class="toast-container"></div>
+
+<script type="module">
+import { getSupabaseClient } from '../js/supabase.js';
+import { requireStaffSession, showStaffEmail } from '../js/auth.js';
+import { fetchStaffMembers, createStaffAccount } from '../js/db.js';
+import { escapeHtml, showToast } from '../js/utils.js';
+
+(async () => {
+  const auth = await requireStaffSession();
+  if (!auth) return;
+  showStaffEmail(auth.email);
+
+  await loadStaff();
+})();
+
+async function loadStaff() {
+  const { data, error } = await fetchStaffMembers();
+  const tbody = document.getElementById('staff-table-body');
+  const countBadge = document.getElementById('staff-count');
+
+  if (error) {
+    tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;color:var(--gray-500);padding:2rem;">Could not load staff accounts.</td></tr>';
+    countBadge.textContent = '0';
+    return;
+  }
+
+  if (!data || data.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;color:var(--gray-500);padding:2rem;">No staff accounts.</td></tr>';
+    countBadge.textContent = '0';
+    return;
+  }
+
+  countBadge.textContent = String(data.length);
+  tbody.innerHTML = data.map(member => `
+    <tr>
+      <td>${escapeHtml(member.email || '—')}</td>
+      <td><span class="badge ${member.role === 'inspector' ? 'badge-warning' : 'badge-pending'}">${escapeHtml(member.role || 'admin')}</span></td>
+    </tr>
+  `).join('');
+}
+
+document.getElementById('btn-create-staff').addEventListener('click', async () => {
+  const email = document.getElementById('staff-email').value.trim();
+  const password = document.getElementById('staff-password').value;
+  const role = document.getElementById('staff-role').value;
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showToast('Enter a valid email address.', 'warning');
+    return;
+  }
+  if (password.length < 8) {
+    showToast('Temporary password must be at least 8 characters.', 'warning');
+    return;
+  }
+
+  const { data, error } = await createStaffAccount({ email, password, role });
+  if (error) {
+    showToast(error.message || 'Failed to create staff account.', 'danger');
+    return;
+  }
+
+  document.getElementById('staff-email').value = '';
+  document.getElementById('staff-password').value = '';
+  showToast(`Account created for ${data?.email || email}.`, 'success');
+  loadStaff();
+});
+
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  const sb = getSupabaseClient();
+  if (sb) await sb.auth.signOut();
+  window.location.href = 'login.html';
+});
+</script>
+<script type="module" src="../js/site.js"></script>
+</body>
+</html>
