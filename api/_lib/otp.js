@@ -3,7 +3,8 @@
  * One-Time Password utilities for email verification.
  */
 
-const { createHash, randomBytes } = require('node:crypto');
+const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
+const { escapeHtml } = require('./notify');
 
 // 6-digit OTP, valid for 10 minutes
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
@@ -71,11 +72,30 @@ function getOtpExpiryTimestamp() {
   return new Date(Date.now() + OTP_EXPIRY_MS).toISOString();
 }
 
+/**
+ * Build the OTP verification email message for sendEmail() in ./notify.
+ * @param {{ to: string, otp: string, referenceNumber: string }} input
+ * @returns {{ to: string, subject: string, html: string }}
+ */
+function buildOtpEmail({ to, otp, referenceNumber }) {
+  return {
+    to,
+    subject: `Verify your email — application ${referenceNumber}`,
+    html: [
+      `<h2>Email verification</h2>`,
+      `<p>Your verification code for application <strong>${escapeHtml(referenceNumber)}</strong> is:</p>`,
+      `<p style="font-size:28px;letter-spacing:8px;font-weight:bold;">${escapeHtml(otp)}</p>`,
+      `<p>This code expires in 10 minutes. If you did not request this, you can ignore this email.</p>`,
+    ].join(''),
+  };
+}
+
 module.exports = {
   generateOtp,
   hashOtp,
   otpMatches,
   isOtpNotExpired,
   getOtpExpiryTimestamp,
+  buildOtpEmail,
   OTP_EXPIRY_MS,
 };

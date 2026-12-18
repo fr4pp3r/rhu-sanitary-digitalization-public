@@ -207,9 +207,8 @@
 
 <script type="module">
 import { getApplicationTypes, initServiceTypes } from './js/data.js';
-import { getQueryParam, formatFileSize, fileIcon, showToast, escapeHtml, generateOtp } from './js/utils.js';
+import { getQueryParam, formatFileSize, fileIcon, showToast, escapeHtml } from './js/utils.js';
 import { submitApplication, uploadFile, verifyApplicantEmail, resendApplicantOtp } from './js/db.js';
-import { getSupabaseClient } from './js/supabase.js';
 import { computeFeeSnapshot, normalizeFeeSchedule, supportsCategoryFees } from './js/fees.js';
 
 document.getElementById('year').textContent = new Date().getFullYear();
@@ -223,7 +222,6 @@ const uploadedFiles = {};  // field_name → [{file, url}]
 let appType = null;
 let currentReferenceNumber = null;  // Track reference number after submission
 let emailVerified = false;  // Track if email has been verified
-let demoOtp = null;  // Store OTP in demo mode
 
 // ── Locate application type ────────────────────────────────────────────────────
 const typeId = getQueryParam('type');
@@ -672,13 +670,10 @@ document.getElementById('btn-resend-otp').addEventListener('click', async () => 
     const result = await resendApplicantOtp(currentReferenceNumber, applicantData.email_address || '');
     showToast(result.message, result.sent ? 'success' : 'warning');
     
-    if (result.sent) {
-      // In demo mode, generate new OTP
-      if (!getSupabaseClient()) {
-        demoOtp = generateOtp();
-        console.log('[DEMO] New OTP for email verification:', demoOtp);
-        showToast('New OTP code generated. Check browser console for demo code.', 'info', 5000);
-      }
+    if (!result.sent) {
+      // Allow an immediate retry if the resend failed
+      btn.disabled = false;
+      otpResendCooldown = 0;
     }
   } catch (err) {
     showToast('Failed to resend OTP.', 'warning');
@@ -727,11 +722,12 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
       // Store email for verification
       document.getElementById('verify-email-display').textContent = applicantData.email_address || 'your email';
       
-      // Generate demo OTP if in offline mode
-      if (!getSupabaseClient()) {
-        demoOtp = generateOtp();
-        console.log('[DEMO] OTP for email verification:', demoOtp);
-        showToast('Email sent! Check browser console for demo OTP code.', 'info', 5000);
+      // Toast reflects whether the OTP email actually went out
+      // (demo/offline mode logs the code to the browser console instead)
+      if (appRecord.otp_sent) {
+        showToast('Verification email sent! Check your inbox.', 'success', 5000);
+      } else {
+        showToast('Demo mode: verification code printed to the browser console (F12).', 'info', 5000);
       }
       
       // Show verification step

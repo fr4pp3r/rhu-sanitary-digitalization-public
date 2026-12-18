@@ -1,7 +1,8 @@
 const { getServerClient, createReferenceNumber } = require('./_lib/supabase');
 const { sendJson, methodNotAllowed, readString } = require('./_lib/http');
 const { createApplicantToken, hashApplicantToken } = require('./_lib/auth');
-const { generateOtp, hashOtp, getOtpExpiryTimestamp } = require('./_lib/otp');
+const { generateOtp, hashOtp, getOtpExpiryTimestamp, buildOtpEmail } = require('./_lib/otp');
+const { sendEmail } = require('./_lib/notify');
 
 const CATEGORY_FEE_SERVICE_IDS = new Set([
   'health_card_non_food_handlers_green',
@@ -156,18 +157,15 @@ module.exports = async function handler(req, res) {
 
     const applicantAccessToken = createApplicantToken();
     const accessTokenHash = hashApplicantToken(applicantAccessToken);
-    
+
     // Generate OTP for email verification if email provided
     let otpHash = null;
     let otpExpiresAt = null;
+    let otpCode = null;
     if (email) {
-      const otp = generateOtp();
-      otpHash = hashOtp(otp);
+      otpCode = generateOtp();
+      otpHash = hashOtp(otpCode);
       otpExpiresAt = getOtpExpiryTimestamp();
-      
-      // Send OTP via email (or console in demo mode)
-      const referenceNumber = email; // Will be replaced with actual ref after insert
-      console.log(`[DEMO] Sending OTP ${otp} to ${email}`);
     }
     
     let appRow = null;
@@ -224,17 +222,14 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    // If email was provided, send the OTP
-    if (email && appRow) {
-      const { data: fetchApp } = await sb
-        .from('applications')
-        .select('otp_hash')
-        .eq('id', appRow.id)
-        .single();
-      
-      if (fetchApp?.otp_hash) {
-        // In production, integrate with email service here
-        console.log(`[DEMO] OTP verification for ${referenceNumber}: check console for OTP`);
+    // Send the OTP email (best-effort: creation is not rolled back if sending fails)
+    let otpSent = false;
+    if (email && otpCode) {
+      const otpSend = await sendEmail(buildOtpEmail({ to: email, otp: otpCode, referenceNumber }));
+      otpSent = otpSend.sent;
+      if (!otpSend.sent) {
+        console.warn(`OTP email not sent (reason: ${otpSend.reason}) for ${referenceNumber}. Code printed below for demo mode:`);
+        console.log(`[DEMO] OTP ${otpCode} for ${email} (ref: ${referenceNumber})`);
       }
     }
 
@@ -244,6 +239,7 @@ module.exports = async function handler(req, res) {
         access_token: applicantAccessToken,
         email_provided: !!email,
         requires_email_verification: !!email,
+        otp_sent: otpSent,
       },
     });
   } catch (error) {

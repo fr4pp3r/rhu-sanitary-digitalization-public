@@ -5,7 +5,8 @@
 
 const { getServerClient } = require('../_lib/supabase');
 const { sendJson, methodNotAllowed, readString } = require('../_lib/http');
-const { generateOtp, hashOtp, getOtpExpiryTimestamp } = require('../_lib/otp');
+const { generateOtp, hashOtp, getOtpExpiryTimestamp, buildOtpEmail } = require('../_lib/otp');
+const { sendEmail } = require('../_lib/notify');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -65,10 +66,14 @@ module.exports = async function handler(req, res) {
     }
 
     // Send new OTP via email (or console in demo mode)
-    console.log(`[DEMO] Resent OTP ${otp} to ${email} (ref: ${referenceNumber})`);
+    const otpSend = await sendEmail(buildOtpEmail({ to: email, otp, referenceNumber }));
+    if (!otpSend.sent) {
+      console.warn(`OTP resend email not sent (reason: ${otpSend.reason}) for ${referenceNumber}. Code printed below for demo mode:`);
+      console.log(`[DEMO] OTP ${otp} for ${email} (ref: ${referenceNumber})`);
+    }
 
     sendJson(res, 200, { 
-      data: { sent: true, message: 'OTP resent successfully.' } 
+      data: { sent: otpSend.sent, message: otpSend.sent ? 'OTP resent successfully.' : 'Email could not be sent — the code was printed to the server console instead.' } 
     });
 
   } catch (error) {

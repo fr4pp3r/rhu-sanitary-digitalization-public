@@ -9,7 +9,7 @@
  */
 
 import { getSupabaseClient } from './supabase.js';
-import { generateReferenceNumber, saveLocal, loadLocal } from './utils.js';
+import { generateReferenceNumber, saveLocal, loadLocal, generateOtp, otpMatches, getOtpExpiryTimestamp, isOtpNotExpired } from './utils.js';
 import { normalizeInspectionRecord, INSPECTION_SCHEDULED_STATUS, INSPECTION_COMPLETED_STATUS } from './inspections.js';
 
 // ─── Demo / offline store ─────────────────────────────────────────────────────
@@ -568,6 +568,14 @@ async function submitApplication(payload) {
   // ── Demo / offline path ──
   const reference_number = generateReferenceNumber();
   const email = payload.email_address || null;
+
+  // Demo OTP: no backend to email from, so print the code to the browser console
+  let demoOtp = null;
+  if (email) {
+    demoOtp = generateOtp();
+    console.log(`[DEMO] Email verification code for ${email} (ref: ${reference_number}): ${demoOtp}`);
+  }
+
   const row = {
     id:               crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
     reference_number,
@@ -582,6 +590,8 @@ async function submitApplication(payload) {
     files:            [],
     feedback:         [],
     email:            email,
+    otp:              demoOtp,
+    otp_expires_at:   demoOtp ? getOtpExpiryTimestamp() : null,
     email_verified:   false,
   };
 
@@ -598,6 +608,7 @@ async function submitApplication(payload) {
       access_token: 'demo-token-' + String(Math.random()).slice(2, 8),
       email_provided: !!email,
       requires_email_verification: !!email,
+      otp_sent: false,
     }, 
     error: null 
   };
@@ -1877,21 +1888,38 @@ async function fetchStats() {
  * @returns {Promise<{success: boolean, message: string}>}
  */
 async function verifyApplicantEmail(referenceNumber, otpCode, email) {
-  const API_BASE = '/api';
-  
-  const response = await fetch(`${API_BASE}/applications/verify-email`, {
+  const apiResult = await tryApi('/applications/verify-email', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reference_number: referenceNumber, otp_code: otpCode, email: email }),
+    body: JSON.stringify({ reference_number: referenceNumber, otp_code: otpCode, email }),
   });
-  
-  const result = await response.json();
-  
-  if (response.ok && result.data?.verified) {
-    return { success: true, message: result.data.message || 'Email verified successfully.' };
+
+  if (apiResult.available) {
+    if (apiResult.error || !apiResult.data?.verified) {
+      return { success: false, message: apiResult.error?.message || 'Email verification failed.' };
+    }
+    return { success: true, message: apiResult.data.message || 'Email verified successfully.' };
   }
-  
-  return { success: false, message: result.error?.message || 'Email verification failed.' };
+
+  // ── Demo / offline path ──
+  const reference = normalizeReferenceNumber(referenceNumber);
+  const rows = _loadStore();
+  const row = rows.find(r => normalizeReferenceNumber(r.reference_number) === reference);
+  if (!row) return { success: false, message: 'Application not found.' };
+  if ((row.email || '').toLowerCase() !== String(email || '').toLowerCase()) {
+    return { success: false, message: 'Email does not match application.' };
+  }
+  if (row.email_verified) return { success: true, message: 'Email already verified.' };
+  if (!isOtpNotExpired(row.otp_expires_at)) {
+    return { success: false, message: 'Code has expired. Please request a new one.' };
+  }
+  if (!otpMatches(String(otpCode || '').trim(), String(row.otp || ''))) {
+    return { success: false, message: 'Invalid verification code.' };
+  }
+
+  row.email_verified = true;
+  _saveStore(rows);
+  return { success: true, message: 'Email verified successfully.' };
 }
 
 /**
@@ -1901,21 +1929,34 @@ async function verifyApplicantEmail(referenceNumber, otpCode, email) {
  * @returns {Promise<{sent: boolean, message: string}>}
  */
 async function resendApplicantOtp(referenceNumber, email) {
-  const API_BASE = '/api';
-  
-  const response = await fetch(`${API_BASE}/applications/resend-otp`, {
+  const apiResult = await tryApi('/applications/resend-otp', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reference_number: referenceNumber, email: email }),
+    body: JSON.stringify({ reference_number: referenceNumber, email }),
   });
-  
-  const result = await response.json();
-  
-  if (response.ok && result.data?.sent) {
-    return { sent: true, message: result.data.message || 'OTP resent successfully.' };
+
+  if (apiResult.available) {
+    if (apiResult.error || !apiResult.data?.sent) {
+      return { sent: false, message: apiResult.error?.message || 'Failed to resend code.' };
+    }
+    return { sent: true, message: apiResult.data.message || 'Code resent successfully.' };
   }
-  
-  return { sent: false, message: result.error?.message || 'Failed to resend OTP.' };
+
+  // ── Demo / offline path ──
+  const reference = normalizeReferenceNumber(referenceNumber);
+  const rows = _loadStore();
+  const row = rows.find(r => normalizeReferenceNumber(r.reference_number) === reference);
+  if (!row) return { sent: false, message: 'Application not found.' };
+  if ((row.email || '').toLowerCase() !== String(email || '').toLowerCase()) {
+    return { sent: false, message: 'Email does not match application.' };
+  }
+  if (row.email_verified) return { sent: false, message: 'Email already verified.' };
+
+  row.otp = generateOtp();
+  row.otp_expires_at = getOtpExpiryTimestamp();
+  _saveStore(rows);
+  console.log(`[DEMO] New email verification code for ${email} (ref: ${row.reference_number}): ${row.otp}`);
+  return { sent: true, message: 'Demo mode: new code printed to the browser console (F12).' };
 }
 
 export { fetchLogs, logAdminAction, logPublicAction,

@@ -1,34 +1,11 @@
 /**
- * api/applications/verify.js
- * Verify email with OTP before application can be submitted.
+ * api/applications/verify-email.js
+ * Verify an applicant's email with the OTP issued at submission.
  */
 
 const { getServerClient } = require('../_lib/supabase');
 const { sendJson, methodNotAllowed, readString } = require('../_lib/http');
-const { hashOtp, otpMatches, isOtpNotExpired } = require('../_lib/otp');
-
-/**
- * Send verification email with OTP (or log to console in demo mode).
- * @param {string} email - Recipient email
- * @param {string} otp - 6-digit OTP code
- * @param {string} referenceNumber - Application reference
- * @returns {Promise<boolean>} - True if email sent successfully
- */
-async function sendVerificationEmail(email, otp, referenceNumber) {
-  try {
-    const sb = getServerClient();
-    // Use Supabase's built-in email service or Edge Functions
-    // For now, we'll use a simple approach - in production this would
-    // integrate with an email service via Supabase Edge Functions
-    
-    // In demo/offline mode, log to console
-    console.log(`[DEMO] Verification OTP for ${email}: ${otp} (ref: ${referenceNumber})`);
-    return true;
-  } catch (error) {
-    console.error('Failed to send verification email:', error.message);
-    return false;
-  }
-}
+const { otpMatches, isOtpNotExpired } = require('../_lib/otp');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
