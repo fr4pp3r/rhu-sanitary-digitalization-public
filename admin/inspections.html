@@ -69,13 +69,12 @@
       <div class="card">
         <div class="card-header">Schedule Inspection</div>
         <div class="card-body">
-          <div class="form-group">
+          <div class="form-group" style="position:relative;">
             <label for="inspection-reference">Application Reference</label>
-            <div style="display:flex;gap:.5rem;">
-              <input id="inspection-reference" type="text" class="form-control" placeholder="e.g. RHU-2026-0001" />
-              <button class="btn btn-outline" id="btn-lookup">Lookup</button>
-            </div>
-            <div id="lookup-result" class="form-text" style="margin-top:.5rem;color:var(--gray-600);">Look up the application by its reference number.</div>
+            <input id="inspection-reference" type="text" class="form-control" placeholder="Search reference or applicant name…"
+                   autocomplete="off" role="combobox" aria-expanded="false" aria-controls="reference-options" aria-autocomplete="list" />
+            <div id="reference-options" role="listbox" aria-label="Application search results" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:30;background:#fff;border:1px solid var(--gray-200);border-radius:var(--radius);box-shadow:0 8px 24px rgba(0,0,0,.08);max-height:260px;overflow:auto;"></div>
+            <div id="selected-application" hidden style="margin-top:.5rem;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;background:var(--gray-100);border-radius:var(--radius);padding:.5rem .7rem;font-size:.88rem;"></div>
           </div>
           <div class="form-group">
             <label for="inspector-select">Inspector</label>
@@ -138,11 +137,18 @@
 
 <script type="module">
 import { requireStaffSession, showStaffEmail } from '../js/auth.js';
-import { scheduleInspection, fetchInspections, updateInspection, fetchStaffMembers, fetchByReferenceNumber } from '../js/db.js';
+import { scheduleInspection, fetchInspections, updateInspection, fetchStaffMembers, fetchApplications } from '../js/db.js';
 import { escapeHtml, formatDateTime, showToast } from '../js/utils.js';
 import { getInspectionStatusBadgeClass, getResultBadgeClass } from '../js/inspections.js';
 
 let selectedApplication = null;
+
+// Application status → badge class, mirroring the applications page map.
+const APP_BADGE = {
+  pending: 'badge-pending', for_payment: 'badge-payment', seminar_scheduled: 'badge-warning',
+  inspection_scheduled: 'badge-warning', inspection_completed: 'badge-revision',
+  approved: 'badge-approved', rejected: 'badge-rejected', needs_revision: 'badge-revision',
+};
 
 (async () => {
   const auth = await requireStaffSession();
@@ -256,28 +262,115 @@ function bindRowActions(tbody) {
   });
 }
 
-document.getElementById('btn-lookup').addEventListener('click', async () => {
-  const reference = document.getElementById('inspection-reference').value.trim();
-  const result = document.getElementById('lookup-result');
-  selectedApplication = null;
+// ── Application typeahead picker ─────────────────────────────────────────────
+const refInput = document.getElementById('inspection-reference');
+const optionsBox = document.getElementById('reference-options');
+const selectedBox = document.getElementById('selected-application');
+let searchTimer = null;
+let searchResults = [];
+let highlightIndex = -1;
+let searchSeq = 0;
 
-  if (!reference) {
-    result.textContent = 'Enter a reference number first.';
-    return;
+function closeOptions() {
+  optionsBox.style.display = 'none';
+  refInput.setAttribute('aria-expanded', 'false');
+  highlightIndex = -1;
+}
+
+function renderOptions() {
+  optionsBox.innerHTML = searchResults.length === 0
+    ? '<div style="padding:.6rem .8rem;color:var(--gray-500);font-size:.88rem;">No applications match.</div>'
+    : searchResults.map((row, index) => `
+      <div role="option" aria-selected="${index === highlightIndex}" data-pick="${escapeHtml(row.id)}"
+           style="padding:.55rem .8rem;cursor:pointer;display:flex;justify-content:space-between;gap:.5rem;align-items:center;${index === highlightIndex ? 'background:var(--gray-100);' : ''}">
+        <div>
+          <div style="font-weight:600;font-size:.9rem;">${escapeHtml(row.reference_number || '')}</div>
+          <div style="font-size:.8rem;color:var(--gray-600);">${escapeHtml(row.applicant_name || '')} — ${escapeHtml((row.application_type || '').replace(/_/g, ' '))}</div>
+        </div>
+        <span class="badge ${APP_BADGE[row.status] || 'badge-pending'}">${escapeHtml((row.status || '').replace(/_/g, ' '))}</span>
+      </div>`).join('');
+  optionsBox.style.display = 'block';
+  refInput.setAttribute('aria-expanded', 'true');
+}
+
+function selectApplication(row) {
+  selectedApplication = row;
+  selectedBox.hidden = false;
+  selectedBox.innerHTML = `
+    <span>✓ Selected: <strong>${escapeHtml(row.applicant_name || '')}</strong> — ${escapeHtml((row.application_type || '').replace(/_/g, ' '))}</span>
+    <span class="badge ${APP_BADGE[row.status] || 'badge-pending'}">${escapeHtml((row.status || '').replace(/_/g, ' '))}</span>
+    <button id="btn-clear-selection" class="btn btn-sm btn-outline" style="margin-left:auto;" aria-label="Change selection">✕</button>`;
+  refInput.value = row.reference_number || '';
+  closeOptions();
+  document.getElementById('btn-clear-selection').addEventListener('click', () => {
+    selectedApplication = null;
+    selectedBox.hidden = true;
+    refInput.value = '';
+    refInput.focus();
+  });
+}
+
+refInput.addEventListener('input', () => {
+  // Editing the box invalidates a previous pick.
+  if (selectedApplication && refInput.value.trim() !== (selectedApplication.reference_number || '')) {
+    selectedApplication = null;
+    selectedBox.hidden = true;
   }
 
-  const { data, error } = await fetchByReferenceNumber(reference);
-  if (error || !data) {
-    result.textContent = 'Application not found for that reference number.';
+  clearTimeout(searchTimer);
+  const query = refInput.value.trim();
+  const seq = ++searchSeq;
+  if (query.length < 2) {
+    searchResults = [];
+    closeOptions();
     return;
   }
+  searchTimer = setTimeout(async () => {
+    const { data, error } = await fetchApplications({ search: query, perPage: 8 });
+    if (seq !== searchSeq) return; // a newer search already answered
+    if (error) {
+      searchResults = [];
+      optionsBox.innerHTML = '<div style="padding:.6rem .8rem;color:var(--gray-500);font-size:.88rem;">Could not load applications.</div>';
+      optionsBox.style.display = 'block';
+      return;
+    }
+    searchResults = data || [];
+    highlightIndex = searchResults.length > 0 ? 0 : -1;
+    renderOptions();
+  }, 300);
+});
 
-  selectedApplication = data;
-  result.innerHTML = `<strong>${escapeHtml(data.applicant_name)}</strong> — ${escapeHtml((data.application_type || '').replace(/_/g, ' '))}`;
+refInput.addEventListener('keydown', event => {
+  if (optionsBox.style.display === 'none') return;
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    highlightIndex = Math.min(highlightIndex + 1, searchResults.length - 1);
+    renderOptions();
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    highlightIndex = Math.max(highlightIndex - 1, 0);
+    renderOptions();
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    if (highlightIndex >= 0 && searchResults[highlightIndex]) selectApplication(searchResults[highlightIndex]);
+  } else if (event.key === 'Escape') {
+    closeOptions();
+  }
+});
+
+optionsBox.addEventListener('click', event => {
+  const option = event.target.closest('[data-pick]');
+  if (!option) return;
+  const row = searchResults.find(item => item.id === option.dataset.pick);
+  if (row) selectApplication(row);
+});
+
+document.addEventListener('click', event => {
+  if (!event.target.closest('#inspection-reference') && !event.target.closest('#reference-options')) closeOptions();
 });
 
 document.getElementById('btn-create-inspection').addEventListener('click', async () => {
-  if (!selectedApplication) return showToast('Look up the application first.', 'error');
+  if (!selectedApplication) return showToast('Pick an application from the list first.', 'error');
 
   const inspectorId = document.getElementById('inspector-select').value;
   const scheduledAt = document.getElementById('inspection-date').value;
@@ -298,8 +391,8 @@ document.getElementById('btn-create-inspection').addEventListener('click', async
 
   showToast('Inspection scheduled.');
   selectedApplication = null;
+  selectedBox.hidden = true;
   document.getElementById('inspection-reference').value = '';
-  document.getElementById('lookup-result').textContent = 'Look up the application by its reference number.';
   document.getElementById('inspection-date').value = '';
   document.getElementById('inspection-location').value = '';
   document.getElementById('inspection-notes').value = '';
