@@ -225,14 +225,11 @@ function isOtpNotExpired(expiresAt) {
 }
 
 /**
- * Field names that represent a place the applicant should pin on a map.
- * Deployed service definitions store these as `type: 'text'`; a map picker is
- * rendered under them (in addition to any explicit `type: 'location'`).
+ * Fields labeled "Location" in the service forms. Deployed service
+ * definitions store these as `type: 'text'`; a map picker is rendered under
+ * them (in addition to any explicit `type: 'location'`).
  */
-const LOCATION_FIELD_NAMES = [
-  'location', 'source_location', 'business_address', 'work_address',
-  'origin', 'destination', 'exhumation_site',
-];
+const LOCATION_FIELD_NAMES = ['location', 'source_location'];
 
 /**
  * Check whether a dynamic service field should render a map location picker.

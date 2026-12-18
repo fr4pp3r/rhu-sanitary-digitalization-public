@@ -21,10 +21,12 @@ test('toCsv coerces numbers and renders null/undefined as empty cells', () => {
   assert.equal(toCsv([[1, 2.5], [null, undefined]]), '1,2.5\r\n,');
 });
 
-test('isLocationField matches known location field names and explicit location type', () => {
-  assert.equal(isLocationField({ name: 'business_address', type: 'text' }), true);
-  assert.equal(isLocationField({ name: 'destination', type: 'text' }), true);
+test('isLocationField matches the Location fields and explicit location type', () => {
+  assert.equal(isLocationField({ name: 'location', type: 'text' }), true);
+  assert.equal(isLocationField({ name: 'source_location', type: 'text' }), true);
   assert.equal(isLocationField({ name: 'site_map', type: 'location' }), true);
+  assert.equal(isLocationField({ name: 'business_address', type: 'text' }), false);
+  assert.equal(isLocationField({ name: 'destination', type: 'text' }), false);
   assert.equal(isLocationField({ name: 'business_name', type: 'text' }), false);
   assert.equal(isLocationField(null), false);
 });
