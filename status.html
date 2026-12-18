@@ -61,8 +61,8 @@
         </button>
       </div>
       <div class="form-group" style="margin-top:1rem;">
-        <label for="access-token-input">Access Token <span style="color:var(--gray-500);font-weight:400;">(required for protected applications)</span></label>
-        <input type="password" id="access-token-input" class="form-control" placeholder="Paste the token from your submission receipt" autocomplete="one-time-code" />
+        <label for="access-token-input">Contact Number or Email <span style="color:var(--gray-500);font-weight:400;">(required for protected applications)</span></label>
+        <input type="text" id="access-token-input" class="form-control" placeholder="Enter contact number or email used during application" autocomplete="username" />
         <small class="form-hint">The token is stored only in this browser. Never share it publicly.</small>
       </div>
     </form>
@@ -114,13 +114,13 @@ form.addEventListener('submit', e => {
   doSearch(val, accessTokenInput?.value || '');
 });
 
-async function doSearch(ref, accessToken = '') {
+async function doSearch(ref, contactOrEmail = '') {
   searchBtn.disabled = true;
   searchBtn.textContent = '⏳ Searching…';
   resultDiv.classList.add('hidden');
   resultDiv.innerHTML = '';
 
-  const { data, error } = await fetchByReferenceNumber(ref, accessToken);
+  const { data, error } = await fetchByReferenceNumber(ref, contactOrEmail);
 
   searchBtn.disabled = false;
   searchBtn.textContent = 'Search';
@@ -131,7 +131,7 @@ async function doSearch(ref, accessToken = '') {
       <div class="alert alert-danger mt-3" style="margin-top:1rem;">
         <span class="alert-icon">❌</span>
         <div><strong>Unable to load application.</strong> ${escapeHtml(message)}
-        Check your reference number and access token, then try again.</div>
+        Check your reference number and contact number or email, then try again.</div>
       </div>`;
     resultDiv.classList.remove('hidden');
     return;

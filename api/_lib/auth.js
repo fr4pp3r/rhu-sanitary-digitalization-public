@@ -1,32 +1,7 @@
-const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const { readString } = require('./http');
 
-const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
-
-function createApplicantToken() {
-  return randomBytes(32).toString('base64url');
-}
-
-function hashApplicantToken(token) {
-  const value = readString(token);
-  if (!value) throw new TypeError('Applicant access token is required.');
-  return createHash('sha256').update(value, 'utf8').digest('hex');
-}
-
-function tokenHashesMatch(token, storedHash) {
-  if (!SHA256_HEX_PATTERN.test(String(storedHash || ''))) return false;
-
-  try {
-    const providedHash = Buffer.from(hashApplicantToken(token), 'hex');
-    const expectedHash = Buffer.from(String(storedHash), 'hex');
-    return timingSafeEqual(providedHash, expectedHash);
-  } catch {
-    return false;
-  }
-}
-
-function getApplicantToken(req) {
-  return readString(req?.headers?.['x-application-access-token']);
+function getApplicantContact(req) {
+  return readString(req?.headers?.['x-application-contact']);
 }
 
 function getBearerToken(req) {
@@ -39,10 +14,21 @@ function resolveApplicationAccess(application, options = {}) {
   const staffUser = options.staffUser;
   if (staffUser?.active === true) return 'staff';
 
-  const storedHash = application?.access_token_hash || null;
-  if (!storedHash) return 'legacy';
+  const providedContact = options.applicantContact;
+  if (!providedContact) return 'legacy';
 
-  return tokenHashesMatch(options.applicantToken, storedHash) ? 'applicant' : null;
+  const storedContact = application?.contact_info || '';
+  const storedEmail = application?.email || '';
+
+  const normalizedProvided = String(providedContact).trim().toLowerCase();
+  const normalizedStoredContact = String(storedContact).trim().toLowerCase();
+  const normalizedStoredEmail = String(storedEmail).trim().toLowerCase();
+
+  if (normalizedProvided === normalizedStoredContact || normalizedProvided === normalizedStoredEmail) {
+    return 'applicant';
+  }
+
+  return null;
 }
 
 async function getActiveStaffUser(sb, req) {
@@ -69,7 +55,7 @@ async function authorizeApplicationAccess(sb, req, application) {
   const staffUser = await getActiveStaffUser(sb, req);
   const access = resolveApplicationAccess(application, {
     staffUser,
-    applicantToken: getApplicantToken(req),
+    applicantContact: getApplicantContact(req),
   });
 
   return access ? { access, staffUser } : null;
@@ -77,11 +63,8 @@ async function authorizeApplicationAccess(sb, req, application) {
 
 module.exports = {
   authorizeApplicationAccess,
-  createApplicantToken,
   getActiveStaffUser,
-  getApplicantToken,
+  getApplicantContact,
   getBearerToken,
-  hashApplicantToken,
   resolveApplicationAccess,
-  tokenHashesMatch,
 };

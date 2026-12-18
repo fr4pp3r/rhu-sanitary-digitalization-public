@@ -27,7 +27,7 @@ module.exports = async function handler(req, res) {
     const sb = getServerClient();
     const { data: appRow, error: appError } = await sb
       .from('applications')
-      .select('id, access_token_hash')
+      .select('id, contact_info, email')
       .eq('id', applicationId)
       .maybeSingle();
 

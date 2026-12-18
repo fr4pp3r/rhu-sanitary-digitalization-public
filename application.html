@@ -195,23 +195,16 @@
     <div style="font-size:2.5rem;" aria-hidden="true">✅</div>
     <h2 style="margin:.75rem 0 .5rem; color:var(--primary);">Application Submitted!</h2>
     <p style="color:var(--gray-600); max-width:500px; margin:0 auto 1.25rem;">
-      Your application has been received. Keep the reference number and access token below —
-      you need both to track its status and to add documents later.
+      Your application has been received. Keep the reference number below —
+      you will need it alongside your contact number or email to track its status and to add documents later.
     </p>
 
     <div style="margin:1.5rem auto; max-width:460px; text-align:left;">
-      <div style="background:var(--gray-50); border:1px solid var(--gray-200); border-radius:.5rem; padding:1rem; margin-bottom:.75rem;">
+      <div style="background:var(--gray-50); border:1px solid var(--gray-200); border-radius:.5rem; padding:1rem;">
         <div style="font-size:.78rem; color:var(--gray-500); margin-bottom:.2rem;">Reference number</div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:.5rem;">
           <strong id="ref-display" style="font-size:1.05rem;">—</strong>
           <button class="btn btn-outline" id="btn-copy-ref" style="padding:.25rem .6rem;">Copy</button>
-        </div>
-      </div>
-      <div style="background:var(--gray-50); border:1px solid var(--gray-200); border-radius:.5rem; padding:1rem;">
-        <div style="font-size:.78rem; color:var(--gray-500); margin-bottom:.2rem;">Access token</div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:.5rem;">
-          <span id="access-token-display" style="font-size:.85rem; word-break:break-all;">—</span>
-          <button class="btn btn-outline" id="btn-copy-token" style="padding:.25rem .6rem;">Copy</button>
         </div>
       </div>
     </div>
@@ -920,12 +913,6 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
     // 3. Show success
      goToPanel('success');
      document.getElementById('ref-display').textContent = appRecord.reference_number;
-     const tokenDisplay = document.getElementById('access-token-display');
-     const tokenCopyButton = document.getElementById('btn-copy-token');
-     if (tokenDisplay) {
-       tokenDisplay.textContent = appRecord.access_token || 'Not available in offline demo mode.';
-     }
-     if (tokenCopyButton) tokenCopyButton.disabled = !appRecord.access_token;
      document.getElementById('panel-success').classList.remove('hidden');
     document.getElementById('steps').classList.add('hidden');
 
@@ -971,14 +958,7 @@ document.getElementById('btn-copy-ref').addEventListener('click', () => {
   );
 });
 
-document.getElementById('btn-copy-token').addEventListener('click', () => {
-  const token = document.getElementById('access-token-display').textContent;
-  if (!token || token === 'Not available in offline demo mode.') return;
-  navigator.clipboard.writeText(token).then(
-    () => showToast('Access token copied!', 'success'),
-    () => showToast('Could not copy automatically. Please copy manually.', 'warning')
-  );
-});
+
 </script>
 <script type="module" src="js/site.js"></script>
 </body>

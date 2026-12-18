@@ -61,15 +61,15 @@
            <small class="form-hint">You received this when you submitted your application.</small>
          </div>
          <div class="form-group">
-           <label for="access-token-input">Access Token</label>
+           <label for="access-token-input">Contact Number or Email</label>
            <input
-             type="password"
+             type="text"
              id="access-token-input"
              class="form-control"
-             placeholder="Paste the token from your submission receipt"
-             autocomplete="one-time-code"
+             placeholder="Enter your contact number or email"
+             autocomplete="username"
            />
-           <small class="form-hint">Required for applications submitted after the security update. The token is kept in this browser.</small>
+           <small class="form-hint">Enter the contact number or email provided when submitting your application.</small>
          </div>
          <button type="submit" class="btn btn-primary" aria-label="Find application details">Find Application</button>
       </form>
@@ -179,11 +179,11 @@
     try {
       await serviceTypesReady;
       const refNum = referenceInput.value.trim();
-      const accessToken = accessTokenInput.value.trim();
-      const { data, error } = await fetchByReferenceNumber(refNum, accessToken);
+      const contactOrEmail = accessTokenInput.value.trim();
+      const { data, error } = await fetchByReferenceNumber(refNum, contactOrEmail);
 
       if (error || !data) {
-        throw new Error('Application not found. Please check your reference number.');
+        throw new Error('Application not found. Please check your reference number and contact number or email.');
       }
 
       currentApplication = data;

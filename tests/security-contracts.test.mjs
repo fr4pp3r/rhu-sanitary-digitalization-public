@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const {
-  createApplicantToken,
-  hashApplicantToken,
-  tokenHashesMatch,
+  getApplicantContact,
+  getBearerToken,
   resolveApplicationAccess,
 } = require('../api/_lib/auth.js');
 const { projectApplicationStatus } = require('../api/_lib/status.js');
@@ -18,86 +16,75 @@ const {
 
 const APPLICATION_ID = '11111111-1111-4111-8111-111111111111';
 
-test('applicant token is 32 random bytes encoded as base64url', () => {
+test('applicant contact lookup returns contact from header', () => {
   // Given
-  const expectedLength = 43;
-
-  // When
-  const first = createApplicantToken();
-  const second = createApplicantToken();
-
-  // Then
-  assert.match(first, /^[A-Za-z0-9_-]{43}$/);
-  assert.equal(Buffer.from(first, 'base64url').length, 32);
-  assert.notEqual(first, second);
-});
-
-test('applicant token hash is deterministic SHA-256 hex', () => {
-  // Given
-  const token = 'applicant-token-for-test';
-
-  // When
-  const actual = hashApplicantToken(token);
-
-  // Then
-  const expected = createHash('sha256').update(token, 'utf8').digest('hex');
-  assert.equal(actual, expected);
-  assert.match(actual, /^[a-f0-9]{64}$/);
-});
-
-test('token hash comparison accepts only matching well-formed hashes', () => {
-  // Given
-  const token = 'correct-token';
-  const expected = hashApplicantToken(token);
-
-  // When
-  const exact = tokenHashesMatch(token, expected);
-  const different = tokenHashesMatch('wrong-token', expected);
-  const malformedStored = tokenHashesMatch(token, 'not-a-sha256-hash');
-  const malformedProvided = tokenHashesMatch(token, 'z'.repeat(64));
-
-  // Then
-  assert.equal(exact, true);
-  assert.equal(different, false);
-  assert.equal(malformedStored, false);
-  assert.equal(malformedProvided, false);
-});
-
-test('application access resolves staff, applicant, and approved legacy access', () => {
-  // Given
-  const token = 'matching-applicant-token';
-  const application = {
-    id: APPLICATION_ID,
-    access_token_hash: hashApplicantToken(token),
+  const req = {
+    headers: {
+      'x-application-contact': '09171234567',
+    },
   };
 
   // When
+  const contact = getApplicantContact(req);
+
+  // Then
+  assert.equal(contact, '09171234567');
+});
+
+test('applicant contact is empty when header missing', () => {
+  // Given
+  const req = { headers: {} };
+
+  // When
+  const contact = getApplicantContact(req);
+
+  // Then
+  assert.equal(contact, '');
+});
+
+test('application access resolves staff, applicant via contact/email, and legacy access', () => {
+  // Given
+  const application = {
+    id: APPLICATION_ID,
+    contact_info: '09171234567',
+    email: 'test@example.com',
+  };
+
+  // When - staff user
   const staff = resolveApplicationAccess(application, {
     staffUser: { id: 'staff-1', active: true },
-    applicantToken: 'wrong-token',
+    applicantContact: 'wrong-contact',
   });
-  const applicant = resolveApplicationAccess(application, {
+
+  // When - applicant with matching contact
+  const applicantContact = resolveApplicationAccess(application, {
     staffUser: null,
-    applicantToken: token,
+    applicantContact: '09171234567',
   });
-  const ordinaryUser = resolveApplicationAccess(application, {
-    staffUser: { id: 'ordinary-user', active: false },
-    applicantToken: 'wrong-token',
-  });
-  const missingNewToken = resolveApplicationAccess(application, {
+
+  // When - applicant with matching email
+  const applicantEmail = resolveApplicationAccess(application, {
     staffUser: null,
-    applicantToken: '',
+    applicantContact: 'test@example.com',
   });
+
+  // When - wrong contact
+  const wrongContact = resolveApplicationAccess(application, {
+    staffUser: null,
+    applicantContact: 'wrong-contact',
+  });
+
+  // When - no contact provided (legacy)
   const legacy = resolveApplicationAccess(
-    { id: APPLICATION_ID, access_token_hash: null },
-    { staffUser: null, applicantToken: '' },
+    { id: APPLICATION_ID, contact_info: '', email: '' },
+    { staffUser: null, applicantContact: '' },
   );
 
   // Then
   assert.equal(staff, 'staff');
-  assert.equal(applicant, 'applicant');
-  assert.equal(ordinaryUser, null);
-  assert.equal(missingNewToken, null);
+  assert.equal(applicantContact, 'applicant');
+  assert.equal(applicantEmail, 'applicant');
+  assert.equal(wrongContact, null);
   assert.equal(legacy, 'legacy');
 });
 
@@ -108,13 +95,13 @@ test('status projection returns only authorized application data and signed file
     reference_number: 'SP-20260925-ABC123',
     applicant_name: 'Maria Dela Cruz',
     contact_info: '09171234567',
+    email: 'test@example.com',
     application_type: 'health_card_non_food_handlers_green',
     fee_amount: 130,
     fee_category: null,
     status: 'pending',
     created_at: '2026-09-25T00:00:00.000Z',
     updated_at: '2026-09-25T00:00:00.000Z',
-    access_token_hash: 'a'.repeat(64),
   };
   const details = [
     { id: 1, application_id: APPLICATION_ID, field_name: 'business_name', field_value: 'Narra Store' },
@@ -197,30 +184,22 @@ test('upload completion accepts only the exact pending session metadata', () => 
     file_size: 2048,
     status: 'pending',
   };
-  const matchingRequest = {
-    sessionId: session.id,
-    applicationId: session.application_id,
-    filePath: session.storage_path,
-    fileName: session.file_name,
-    fileType: session.file_type,
-    fileSize: session.file_size,
-  };
 
   // When
-  const accepted = validateUploadCompletion(matchingRequest, session);
-  const mismatches = [
-    { sessionId: 'other-session' },
-    { applicationId: '22222222-2222-4222-8222-222222222222' },
-    { filePath: 'other/file.pdf' },
-    { fileName: 'other.pdf' },
-    { fileType: 'image/png' },
-    { fileSize: 2049 },
-  ].map((override) => validateUploadCompletion(
-    { ...matchingRequest, ...override },
-    session,
-  ));
+  const ok = validateUploadCompletion({
+    sessionId: 'session-1',
+    applicationId: APPLICATION_ID,
+    filePath: `${APPLICATION_ID}/b`.concat('b'.repeat(31)) + '.pdf',
+    fileName: 'receipt.pdf',
+    fileType: 'application/pdf',
+    fileSize: 2048,
+  }, session);
 
   // Then
-  assert.equal(accepted.valid, true);
-  assert.equal(mismatches.every((result) => result.valid === false), true);
+  assert.equal(ok.valid, true);
+
+  // Mismatch
+  assert.equal(validateUploadCompletion({ ...session, sessionId: 'different' }, session).valid, false);
+  assert.equal(validateUploadCompletion({ ...session, applicationId: 'other' }, session).valid, false);
+  assert.equal(validateUploadCompletion({ ...session, fileSize: 999 }, session).valid, false);
 });

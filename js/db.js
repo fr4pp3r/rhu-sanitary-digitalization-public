@@ -20,7 +20,7 @@ const SEMINAR_ATTENDEES_KEY = 'rhu_seminar_attendees';
 const INSPECTIONS_KEY = 'rhu_inspections';
 const STAFF_KEY = 'rhu_staff_members';
 const API_BASE = '/api';
-const ACCESS_TOKEN_STORE_KEY = 'rhu_application_access_tokens';
+const CONTACT_STORE_KEY = 'rhu_application_contacts';
 const ALLOWED_UPLOAD_MIME_TYPES = new Set([
   'application/pdf',
   'image/jpeg',
@@ -55,9 +55,9 @@ function normalizeReferenceNumber(value) {
   return String(value || '').trim().toUpperCase();
 }
 
-function loadAccessTokens() {
+function loadApplicantContacts() {
   try {
-    const value = globalThis.localStorage?.getItem(ACCESS_TOKEN_STORE_KEY);
+    const value = globalThis.localStorage?.getItem(CONTACT_STORE_KEY);
     const parsed = value ? JSON.parse(value) : {};
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
@@ -65,34 +65,30 @@ function loadAccessTokens() {
   }
 }
 
-function getApplicantAccessToken(referenceNumber) {
+function getApplicantContact(referenceNumber) {
   const reference = normalizeReferenceNumber(referenceNumber);
-  return readApplicantTokenFromStore(loadAccessTokens(), reference);
-}
-
-function readApplicantTokenFromStore(tokens, referenceNumber) {
-  const value = tokens[normalizeReferenceNumber(referenceNumber)];
+  const contacts = loadApplicantContacts();
+  const value = contacts[reference];
   return typeof value === 'string' ? value : '';
 }
 
-function saveApplicantAccessToken(referenceNumber, token) {
+function saveApplicantContact(referenceNumber, contact) {
   const reference = normalizeReferenceNumber(referenceNumber);
-  const normalizedToken = String(token || '').trim();
-  if (!reference || !normalizedToken) return;
+  const normalizedContact = String(contact || '').trim().toLowerCase();
+  if (!reference || !normalizedContact) return;
 
   try {
-    const tokens = loadAccessTokens();
-    tokens[reference] = normalizedToken;
-    globalThis.localStorage?.setItem(ACCESS_TOKEN_STORE_KEY, JSON.stringify(tokens));
+    const contacts = loadApplicantContacts();
+    contacts[reference] = normalizedContact;
+    globalThis.localStorage?.setItem(CONTACT_STORE_KEY, JSON.stringify(contacts));
   } catch {
     return;
   }
 }
 
-async function buildApiHeaders(referenceNumber = '') {
+async function buildApiHeaders(referenceNumber = '', applicantContact = '') {
   const headers = { 'Content-Type': 'application/json' };
-  const applicantToken = getApplicantAccessToken(referenceNumber);
-  if (applicantToken) headers['x-application-access-token'] = applicantToken;
+  if (applicantContact) headers['x-application-contact'] = applicantContact;
 
   const sb = getSupabaseClient();
   if (sb) {
@@ -538,8 +534,8 @@ async function submitApplication(payload) {
 
     const data = normalizeApplicationRecord(apiResult.data);
     const referenceNumber = data?.reference_number || '';
-    const accessToken = apiResult.data.access_token;
-    if (referenceNumber && accessToken) saveApplicantAccessToken(referenceNumber, accessToken);
+    const contactInfo = payload.contact_info || payload.email_address || '';
+    if (referenceNumber && contactInfo) saveApplicantContact(referenceNumber, contactInfo);
 
     await logPublicAction('Submitted application', payload.applicant_name, referenceNumber, {
       application_type: payload.application_type,
@@ -550,7 +546,6 @@ async function submitApplication(payload) {
     return { 
       data: {
         ...data,
-        access_token: accessToken,
         email_provided: !!payload.email_address,
         requires_email_verification: !!payload.email_address,
       }, 
@@ -605,7 +600,6 @@ async function submitApplication(payload) {
   return { 
     data: {
       ...normalized,
-      access_token: 'demo-token-' + String(Math.random()).slice(2, 8),
       email_provided: !!email,
       requires_email_verification: !!email,
       otp_sent: false,
@@ -655,12 +649,13 @@ async function fetchApplications({ status, search, page = 1, perPage = 15 } = {}
 /**
  * Get a single application by its reference number (public status tracking).
  * @param {string} referenceNumber
+ * @param {string} [applicantContact=''] - Contact number or email for verification
  */
-async function fetchByReferenceNumber(referenceNumber, accessToken = '') {
+async function fetchByReferenceNumber(referenceNumber, applicantContact = '') {
   const reference = normalizeReferenceNumber(referenceNumber);
-  if (accessToken) saveApplicantAccessToken(reference, accessToken);
+  if (applicantContact) saveApplicantContact(reference, applicantContact);
 
-  const headers = await buildApiHeaders(reference);
+  const headers = await buildApiHeaders(reference, applicantContact);
   const apiResult = await tryApi(`/status?reference=${encodeURIComponent(reference)}`, {
     headers,
     treat404AsUnavailable: false,
@@ -680,10 +675,21 @@ async function fetchByReferenceNumber(referenceNumber, accessToken = '') {
     };
   }
 
-  // Demo path
+  // Demo path: verify contact/email matches
   const rows = _loadStore();
   const row = rows.find(r => normalizeReferenceNumber(r.reference_number) === reference);
   if (!row) return { data: null, error: { message: 'Application not found.' } };
+  
+  // Verify contact/email if provided
+  if (applicantContact) {
+    const normalizedProvided = String(applicantContact).trim().toLowerCase();
+    const storedContact = String(row.contact_info || '').trim().toLowerCase();
+    const storedEmail = String(row.email || '').trim().toLowerCase();
+    if (normalizedProvided !== storedContact && normalizedProvided !== storedEmail) {
+      return { data: null, error: { message: 'Application not found.' } };
+    }
+  }
+  
   return { data: normalizeApplicationRecord(row), error: null };
 }
 

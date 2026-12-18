@@ -1,6 +1,5 @@
 const { getServerClient, createReferenceNumber } = require('./_lib/supabase');
 const { sendJson, methodNotAllowed, readString } = require('./_lib/http');
-const { createApplicantToken, hashApplicantToken } = require('./_lib/auth');
 const { generateOtp, hashOtp, getOtpExpiryTimestamp, buildOtpEmail } = require('./_lib/otp');
 const { sendEmail } = require('./_lib/notify');
 
@@ -155,9 +154,6 @@ module.exports = async function handler(req, res) {
       return;
     }
 
-    const applicantAccessToken = createApplicantToken();
-    const accessTokenHash = hashApplicantToken(applicantAccessToken);
-
     // Generate OTP for email verification if email provided
     let otpHash = null;
     let otpExpiresAt = null;
@@ -184,7 +180,6 @@ module.exports = async function handler(req, res) {
           fee_amount: feeSnapshot.amount,
           fee_category: feeSnapshot.category,
           status: 'pending',
-          access_token_hash: accessTokenHash,
           email: email || null,
           otp_hash: otpHash,
           otp_expires_at: otpExpiresAt,
@@ -236,7 +231,6 @@ module.exports = async function handler(req, res) {
     sendJson(res, 200, {
       data: {
         ...appRow,
-        access_token: applicantAccessToken,
         email_provided: !!email,
         requires_email_verification: !!email,
         otp_sent: otpSent,
