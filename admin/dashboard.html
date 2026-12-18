@@ -133,6 +133,20 @@
         </div>
       </div>
 
+      <!-- Report generation -->
+      <div class="card" style="margin-top:1.5rem;">
+        <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+          <span>Generate Report</span>
+          <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" id="btn-export-report">⬇️ Export CSV</button>
+            <button class="btn btn-primary btn-sm" id="btn-print-report">🖨️ Print Report</button>
+          </div>
+        </div>
+        <div class="card-body" style="font-size:.85rem;color:var(--gray-500);">
+          Application statistics — counts by status as shown above, with today's date. CSV opens in Excel.
+        </div>
+      </div>
+
       <div class="card" style="margin-top:1.5rem;">
         <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
           <span>Reports & Complaints</span>
@@ -172,6 +186,26 @@
 
 </div><!-- /.admin-layout -->
 
+<!-- Print-only statistics report (hidden on screen, shown when printing) -->
+<div id="print-report">
+  <h1>Municipal Health Office &ndash; Narra</h1>
+  <h2>Application Statistics Report</h2>
+  <p id="report-generated"></p>
+  <table>
+    <thead><tr><th>Category</th><th>Count</th></tr></thead>
+    <tbody id="report-tbody"></tbody>
+  </table>
+</div>
+<style>
+  #print-report { display: none; }
+  @media print {
+    .admin-layout, #toast-container { display: none !important; }
+    #print-report { display: block; }
+    #print-report table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+    #print-report th, #print-report td { border: 1px solid #999; padding: .4rem .6rem; text-align: left; }
+  }
+</style>
+
 <div id="toast-container" class="toast-container"></div>
 
 <script type="module">
@@ -179,7 +213,7 @@ import { getSupabaseClient } from '../js/supabase.js';
 import { requireStaffSession, showStaffEmail } from '../js/auth.js';
 import { fetchStats, fetchApplications } from '../js/db.js';
 import { getApplicationTypeName, initServiceTypes } from '../js/data.js';
-import { escapeHtml, formatDateTime } from '../js/utils.js';
+import { escapeHtml, formatDateTime, toCsv, downloadCsv, showToast } from '../js/utils.js';
 
 // ── Auth guard ────────────────────────────────────────────────────────────────
 (async () => {
@@ -235,6 +269,40 @@ function statusBadge(status) {
   const [cls, label] = map[status] || ['badge-pending', status];
   return `<span class="badge ${cls}">${label}</span>`;
 }
+
+// ── Report generation ─────────────────────────────────────────────────────────
+function reportRows(stats) {
+  return [
+    ['Total Applications', stats.total],
+    ['Pending', stats.pending],
+    ['For Payment', stats.for_payment],
+    ['Seminar Scheduled', stats.seminar_scheduled || 0],
+    ['Approved', stats.approved],
+    ['Rejected', stats.rejected],
+    ['Needs Revision', stats.needs_revision],
+  ];
+}
+
+function renderReport(stats) {
+  document.getElementById('report-generated').textContent =
+    `Generated: ${formatDateTime(new Date())}`;
+  document.getElementById('report-tbody').innerHTML = reportRows(stats)
+    .map(([label, count]) => `<tr><td>${escapeHtml(label)}</td><td>${count}</td></tr>`)
+    .join('');
+}
+
+document.getElementById('btn-print-report').addEventListener('click', async () => {
+  renderReport(await fetchStats());
+  window.print();
+});
+
+document.getElementById('btn-export-report').addEventListener('click', async () => {
+  const csv = toCsv([['Category', 'Count'], ...reportRows(await fetchStats())]);
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  downloadCsv(`rhu-statistics-${stamp}.csv`, csv);
+  showToast('Report exported as CSV.', 'success');
+});
 
 // ── Sign out ──────────────────────────────────────────────────────────────────
 document.getElementById('btn-logout').addEventListener('click', async () => {

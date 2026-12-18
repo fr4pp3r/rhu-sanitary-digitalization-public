@@ -183,6 +183,36 @@ function getOtpExpiryTimestamp() {
 }
 
 /**
+ * Serialize rows (array of arrays) to RFC-4180 CSV text.
+ * Cells containing commas, quotes or newlines are quoted; quotes are doubled.
+ * @param {Array<Array<*>>} rows
+ * @returns {string}
+ */
+function toCsv(rows) {
+  return rows
+    .map(row => row.map(cell => {
+      const value = cell == null ? '' : String(cell);
+      return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+    }).join(','))
+    .join('\r\n');
+}
+
+/**
+ * Trigger a client-side download of CSV text (UTF-8 BOM prepended for Excel).
+ * @param {string} filename
+ * @param {string} csv
+ */
+function downloadCsv(filename, csv) {
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+/**
  * Check if an OTP is not expired.
  * @param {string} expiresAt ISO timestamp string
  * @returns {boolean}
@@ -204,6 +234,8 @@ export {
   saveLocal,
   loadLocal,
   formatDateTime,
+  toCsv,
+  downloadCsv,
   generateOtp,
   otpMatches,
   hashOtp,
