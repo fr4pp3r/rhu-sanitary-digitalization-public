@@ -1,0 +1,17 @@
+{
+  "name": "NARRA MHO Inspector",
+  "short_name": "Inspector",
+  "description": "Field inspections for NARRA Municipal Health Office",
+  "start_url": "./inspector.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1a6b3c",
+  "icons": [
+    {
+      "src": "./assets/logo/Narra-Logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

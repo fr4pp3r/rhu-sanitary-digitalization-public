@@ -144,6 +144,8 @@ const STATUS_CONFIG = {
   pending:          { label: 'Pending',          class: 'badge-pending',  icon: '⏳', timelineClass: 'active' },
   for_payment:      { label: 'For Payment',      class: 'badge-payment',  icon: '💳', timelineClass: 'active' },
   seminar_scheduled: { label: 'Seminar Scheduled', class: 'badge-warning',  icon: '📅', timelineClass: 'active' },
+  inspection_scheduled: { label: 'Inspection Scheduled', class: 'badge-warning', icon: '🔎', timelineClass: 'active' },
+  inspection_completed: { label: 'Inspection Completed', class: 'badge-revision', icon: '✅', timelineClass: 'active' },
   approved:         { label: 'Approved',         class: 'badge-approved', icon: '✅', timelineClass: 'done'   },
   rejected:         { label: 'Rejected',         class: 'badge-rejected', icon: '❌', timelineClass: 'done'   },
   needs_revision:   { label: 'Needs Revision',   class: 'badge-revision', icon: '📝', timelineClass: 'active' },
@@ -238,19 +240,32 @@ function renderResult(app) {
     : null;
   const seminarLocation = seminarNotice && seminarNotice.location ? ` at ${seminarNotice.location}` : '';
 
+  const inspectionNotice = app.inspection_details || (Array.isArray(app.inspections) && app.inspections[0]) || null;
+  const inspectionStepsDone = ['for_payment','seminar_scheduled','inspection_scheduled','inspection_completed','approved','rejected','needs_revision'];
+  const inspectionResultText = inspectionNotice && inspectionNotice.result === 'pass' ? 'passed' : inspectionNotice && inspectionNotice.result === 'fail' ? 'failed' : null;
+  const inspectionDateText = inspectionNotice && inspectionNotice.scheduled_at
+    ? new Date(inspectionNotice.scheduled_at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })
+    : null;
+  const inspectionLocationText = inspectionNotice && inspectionNotice.location ? ` at ${inspectionNotice.location}` : '';
+
   // Timeline (simplified 4-step)
+  const inspectionStepLabel = app.status === 'inspection_scheduled' ? 'Inspection Scheduled'
+    : app.status === 'inspection_completed' ? 'Inspection Completed'
+    : (app.status === 'for_payment' ? 'For Payment' : (app.status === 'seminar_scheduled' ? 'Seminar Scheduled' : (app.status === 'needs_revision' ? 'Needs Revision' : (app.status === 'rejected' ? 'Rejected' : 'Approved'))));
   const steps = [
     { label: 'Submitted',    desc: formatDateTime(app.created_at), done: true },
-    { label: 'Under Review', desc: 'Application is being reviewed by the health officer.', done: ['for_payment','seminar_scheduled','approved','rejected','needs_revision'].includes(app.status) },
-    { label: app.status === 'for_payment' ? 'For Payment' : (app.status === 'seminar_scheduled' ? 'Seminar Scheduled' : (app.status === 'needs_revision' ? 'Needs Revision' : (app.status === 'rejected' ? 'Rejected' : 'Approved'))),
+    { label: 'Under Review', desc: 'Application is being reviewed by the health officer.', done: inspectionStepsDone.includes(app.status) },
+    { label: inspectionStepLabel,
       desc:  app.status === 'approved'  ? 'Your application has been approved.' :
              app.status === 'for_payment' ? 'Your application has been verified. Please proceed with payment.' :
              app.status === 'seminar_scheduled' ? `You have been scheduled for a seminar${seminarLocation}. Please attend on ${seminarDateText || 'your scheduled date'}.` :
+             app.status === 'inspection_scheduled' ? (inspectionNotice ? `A sanitary inspection of your establishment is scheduled on ${inspectionDateText || 'your scheduled date'}${inspectionLocationText}.` : 'A sanitary inspection has been scheduled.') :
+             app.status === 'inspection_completed' ? (inspectionNotice ? `The sanitary inspection ${inspectionResultText}.${inspectionNotice.findings ? ' Findings: ' + inspectionNotice.findings : ''}` : 'The sanitary inspection has been completed.') :
              app.status === 'rejected'  ? 'Your application was not approved. Please contact NARRA MUNICIPAL HEALTH OFFICE for details.' :
              app.status === 'needs_revision' ? 'Please provide additional information or revised documents.' :
              'Awaiting decision.',
-      done: ['for_payment','seminar_scheduled','approved','rejected','needs_revision'].includes(app.status),
-      active: app.status === 'for_payment' || app.status === 'seminar_scheduled' || app.status === 'needs_revision' },
+      done: inspectionStepsDone.includes(app.status),
+      active: ['for_payment','seminar_scheduled','inspection_scheduled','inspection_completed','needs_revision'].includes(app.status) },
     { label: 'Release',      desc: 'Permit released / ready for pickup.', done: app.status === 'approved' },
   ];
 
@@ -290,6 +305,57 @@ function renderResult(app) {
         <span class="badge ${cfg.class}" style="font-size:.95rem;padding:.4rem 1rem;">${cfg.icon} ${cfg.label}</span>
       </div>
       ${seminarSummary}
+      <div class="table-wrap" style="margin-bottom:1rem;">
+        <table>
+          <tbody>
+            <tr><td style="color:var(--gray-600);font-size:.88rem;">Applicant Name</td><td>${escapeHtml(app.applicant_name)}</td></tr>
+            <tr><td style="color:var(--gray-600);font-size:.88rem;">Application Type</td><td>${escapeHtml(applicationTypeName)}</td></tr>
+            <tr><td style="color:var(--gray-600);font-size:.88rem;">Service Fee</td><td>${escapeHtml(feeText)}</td></tr>
+            <tr><td style="color:var(--gray-600);font-size:.88rem;">Date Submitted</td><td>${formatDateTime(app.created_at)}</td></tr>
+            ${detailRows}
+          </tbody>
+        </table>
+      </div>
+      <h4 style="font-size:.92rem;font-weight:700;margin-bottom:.75rem;color:var(--primary);">📍 Application Progress</h4>
+      <div class="status-timeline">${timelineHtml}</div>
+      ${feedbackHtml}
+    `;
+    resultDiv.classList.remove('hidden');
+    return;
+  }
+
+  if ((app.status === 'inspection_scheduled' || app.status === 'inspection_completed') && inspectionNotice) {
+    const inspectionBadge = app.status === 'inspection_completed'
+      ? `<span class="badge ${inspectionNotice.result === 'fail' ? 'badge-rejected' : 'badge-approved'}">${inspectionResultText === 'failed' ? '❌ Failed' : inspectionResultText === 'passed' ? '✅ Passed' : 'Completed'}</span>`
+      : '<span class="badge badge-warning">🔎 Scheduled</span>';
+    const inspectionSummary = `
+      <div class="card" style="margin-bottom:1rem;border:1px solid var(--gray-200);">
+        <div class="card-body">
+          <div style="display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap;align-items:flex-start;">
+            <div>
+              <div style="font-size:.82rem;color:var(--gray-500);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.2rem;">Sanitary Inspection</div>
+              <div style="font-size:1.15rem;font-weight:800;color:var(--primary);">Sanitary Inspection of your establishment</div>
+            </div>
+            ${inspectionBadge}
+          </div>
+          <p style="margin:1rem 0 .35rem;color:var(--gray-700);">
+            ${app.status === 'inspection_scheduled'
+              ? `A sanitary inspector will visit <strong>${escapeHtml(inspectionDateText || 'your scheduled date')}</strong>${escapeHtml(inspectionLocationText)}.`
+              : `The sanitary inspection ${inspectionResultText}.${inspectionNotice.findings ? ' Findings: ' + escapeHtml(inspectionNotice.findings) : ''}`}
+          </p>
+          ${inspectionNotice.notes ? `<p style="margin:0;color:var(--gray-600);font-size:.9rem;">${escapeHtml(inspectionNotice.notes)}</p>` : ''}
+        </div>
+      </div>`;
+    resultDiv.innerHTML = `
+      <hr style="margin:1.25rem 0;border-color:var(--gray-200);" />
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.75rem;margin-bottom:1rem;">
+        <div>
+          <div style="font-size:.82rem;color:var(--gray-500);margin-bottom:.2rem;">Reference Number</div>
+          <div style="font-size:1.3rem;font-weight:800;letter-spacing:.08em;color:var(--primary);">${escapeHtml(app.reference_number)}</div>
+        </div>
+        <span class="badge ${cfg.class}" style="font-size:.95rem;padding:.4rem 1rem;">${cfg.icon} ${cfg.label}</span>
+      </div>
+      ${inspectionSummary}
       <div class="table-wrap" style="margin-bottom:1rem;">
         <table>
           <tbody>

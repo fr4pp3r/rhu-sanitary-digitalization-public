@@ -66,6 +66,7 @@ function validateUploadCompletion(request = {}, session = {}) {
 
 module.exports = {
   MAX_FILE_BYTES,
+  UUID_PATTERN,
   createUploadPath,
   normalizeUploadMetadata,
   validateUploadCompletion,

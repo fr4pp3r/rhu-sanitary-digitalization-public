@@ -125,6 +125,7 @@ module.exports = async function handler(req, res) {
         file_type: session.file_type,
         storage_path: session.storage_path,
         file_size: session.file_size,
+        inspection_id: session.inspection_id || null,
       })
       .select('id, application_id, file_name, file_type, file_size, created_at')
       .single();

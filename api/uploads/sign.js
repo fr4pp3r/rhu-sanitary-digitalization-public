@@ -1,7 +1,7 @@
 const { getServerClient } = require('../_lib/supabase');
-const { sendJson, methodNotAllowed } = require('../_lib/http');
+const { sendJson, methodNotAllowed, readString } = require('../_lib/http');
 const { authorizeApplicationAccess } = require('../_lib/auth');
-const { createUploadPath, normalizeUploadMetadata } = require('../_lib/uploads');
+const { createUploadPath, normalizeUploadMetadata, UUID_PATTERN } = require('../_lib/uploads');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -11,6 +11,12 @@ module.exports = async function handler(req, res) {
 
   const metadata = normalizeUploadMetadata(req.body || {});
   if (!metadata.valid) {
+    sendJson(res, 400, { error: { message: 'Invalid upload metadata.' } });
+    return;
+  }
+
+  const inspectionId = readString(req.body?.inspectionId);
+  if (inspectionId && !UUID_PATTERN.test(inspectionId)) {
     sendJson(res, 400, { error: { message: 'Invalid upload metadata.' } });
     return;
   }
@@ -63,6 +69,7 @@ module.exports = async function handler(req, res) {
         file_name: fileName,
         file_type: fileType,
         file_size: fileSize,
+        inspection_id: inspectionId || null,
       })
       .select('id, storage_path')
       .single();

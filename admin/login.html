@@ -121,7 +121,8 @@ form.addEventListener('submit', async event => {
     return;
   }
 
-  window.location.href = 'dashboard.html';
+  // Inspectors land on the mobile inspection app; everyone else on the console.
+  window.location.href = staff.role === 'inspector' ? '../inspector.html' : 'dashboard.html';
 });
 
 if (new URLSearchParams(window.location.search).get('error') === NOT_AUTHORIZED_REASON) {

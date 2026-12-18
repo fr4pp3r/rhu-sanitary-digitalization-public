@@ -35,6 +35,16 @@ function projectApplicationStatus(input, signedUrlsById = new Map()) {
     notes: row.notes,
   }));
   const seminarDetails = seminars[0] || null;
+  const inspections = relatedRows(input.inspections, applicationId).map((row) => ({
+    id: row.id,
+    scheduled_at: row.scheduled_at,
+    location: row.location,
+    notes: row.notes,
+    status: row.status,
+    result: row.result ?? null,
+    findings: row.findings,
+  }));
+  const inspectionDetails = inspections[0] || null;
 
   return {
     id: application.id,
@@ -53,6 +63,9 @@ function projectApplicationStatus(input, signedUrlsById = new Map()) {
     seminars,
     seminar_details: seminarDetails,
     seminar: seminarDetails,
+    inspections,
+    inspection_details: inspectionDetails,
+    inspection: inspectionDetails,
   };
 }
 
