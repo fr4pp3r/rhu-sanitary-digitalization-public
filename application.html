@@ -195,6 +195,35 @@
   
   <!-- STEP 5: Success -->
   <div id="panel-success" class="hidden" style="text-align:center; padding: 2rem 0;" role="region" aria-live="polite">
+    <div style="font-size:2.5rem;" aria-hidden="true">✅</div>
+    <h2 style="margin:.75rem 0 .5rem; color:var(--primary);">Application Submitted!</h2>
+    <p style="color:var(--gray-600); max-width:500px; margin:0 auto 1.25rem;">
+      Your application has been received. Keep the reference number and access token below —
+      you need both to track its status and to add documents later.
+    </p>
+
+    <div style="margin:1.5rem auto; max-width:460px; text-align:left;">
+      <div style="background:var(--gray-50); border:1px solid var(--gray-200); border-radius:.5rem; padding:1rem; margin-bottom:.75rem;">
+        <div style="font-size:.78rem; color:var(--gray-500); margin-bottom:.2rem;">Reference number</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:.5rem;">
+          <strong id="ref-display" style="font-size:1.05rem;">—</strong>
+          <button class="btn btn-outline" id="btn-copy-ref" style="padding:.25rem .6rem;">Copy</button>
+        </div>
+      </div>
+      <div style="background:var(--gray-50); border:1px solid var(--gray-200); border-radius:.5rem; padding:1rem;">
+        <div style="font-size:.78rem; color:var(--gray-500); margin-bottom:.2rem;">Access token</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:.5rem;">
+          <span id="access-token-display" style="font-size:.85rem; word-break:break-all;">—</span>
+          <button class="btn btn-outline" id="btn-copy-token" style="padding:.25rem .6rem;">Copy</button>
+        </div>
+      </div>
+    </div>
+
+    <p style="color:var(--gray-500); font-size:.85rem; max-width:460px; margin:0 auto 1.25rem;">
+      Updates will also be sent to your email if you provided one.
+    </p>
+    <a class="btn btn-primary" href="/status.html">Check Application Status</a>
+  </div>
 
 </main>
 
@@ -628,6 +657,22 @@ document.getElementById('btn-back-3').addEventListener('click', () => goToStep(3
 
 // ── Email Verification (Step 5) ─────────────────────────────────────────────────
 let otpResendCooldown = 0;
+let currentAccessToken = null;  // Stashed by the submit handler for the verify step
+
+function startResendCooldown() {
+  otpResendCooldown = 60;
+  const resendBtn = document.getElementById('btn-resend-otp');
+  resendBtn.disabled = true;
+  resendBtn.style.opacity = '0.5';
+  document.getElementById('otp-countdown').textContent = otpResendCooldown;
+  document.getElementById('otp-timer').style.display = '';
+}
+
+// Enable "Verify Email" only once a complete 6-digit code is entered
+document.getElementById('otp-code').addEventListener('input', () => {
+  const code = document.getElementById('otp-code').value.trim();
+  document.getElementById('btn-verify-email').disabled = !/^\d{6}$/.test(code);
+});
 
 document.getElementById('btn-verify-email').addEventListener('click', async () => {
   const btn = document.getElementById('btn-verify-email');
@@ -642,10 +687,11 @@ document.getElementById('btn-verify-email').addEventListener('click', async () =
       emailVerified = true;
       showToast('Email verified successfully!', 'success');
       goToStep(5);  // Go to success step
-      
+
       // Update success panel
+      document.getElementById('panel-verify').classList.add('hidden');
       document.getElementById('ref-display').textContent = currentReferenceNumber;
-      document.getElementById('access-token-display').textContent = appRecord?.access_token || 'Not available in offline demo mode.';
+      document.getElementById('access-token-display').textContent = currentAccessToken || 'Not available in offline demo mode.';
       document.getElementById('panel-success').classList.remove('hidden');
       document.getElementById('steps').classList.add('hidden');
     } else {
@@ -661,19 +707,20 @@ document.getElementById('btn-verify-email').addEventListener('click', async () =
 // Resend OTP with cooldown
 document.getElementById('btn-resend-otp').addEventListener('click', async () => {
   if (otpResendCooldown > 0) return;
-  
-  const btn = document.getElementById('btn-resend-otp');
-  btn.disabled = true;
-  otpResendCooldown = 60;  // 60 second cooldown
-  
+
+  startResendCooldown();
+
   try {
     const result = await resendApplicantOtp(currentReferenceNumber, applicantData.email_address || '');
     showToast(result.message, result.sent ? 'success' : 'warning');
-    
+
     if (!result.sent) {
       // Allow an immediate retry if the resend failed
-      btn.disabled = false;
       otpResendCooldown = 0;
+      const resendBtn = document.getElementById('btn-resend-otp');
+      resendBtn.disabled = false;
+      resendBtn.style.opacity = '1';
+      document.getElementById('otp-timer').style.display = 'none';
     }
   } catch (err) {
     showToast('Failed to resend OTP.', 'warning');
@@ -684,11 +731,13 @@ document.getElementById('btn-resend-otp').addEventListener('click', async () => 
 setInterval(() => {
   if (otpResendCooldown > 0) {
     otpResendCooldown--;
-    document.getElementById('otp-countdown').textContent = Math.max(1, otpResendCooldown);
-    document.getElementById('btn-resend-otp').style.opacity = otpResendCooldown > 0 ? '0.5' : '1';
-    
+    document.getElementById('otp-countdown').textContent = otpResendCooldown;
+
     if (otpResendCooldown === 0) {
-      document.getElementById('btn-resend-otp').disabled = false;
+      const resendBtn = document.getElementById('btn-resend-otp');
+      resendBtn.disabled = false;
+      resendBtn.style.opacity = '1';
+      document.getElementById('otp-timer').style.display = 'none';
     }
   }
 }, 1000);
@@ -716,12 +765,13 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
     if (appErr) throw new Error(appErr.message || 'Submission failed.');
 
     currentReferenceNumber = appRecord.reference_number;
+    currentAccessToken = appRecord.access_token || null;
 
     // Check if email was provided and needs verification
     if (appRecord.requires_email_verification && appRecord.email_provided) {
       // Store email for verification
       document.getElementById('verify-email-display').textContent = applicantData.email_address || 'your email';
-      
+
       // Toast reflects whether the OTP email actually went out
       // (demo/offline mode logs the code to the browser console instead)
       if (appRecord.otp_sent) {
@@ -729,11 +779,12 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
       } else {
         showToast('Demo mode: verification code printed to the browser console (F12).', 'info', 5000);
       }
-      
+
       // Show verification step
       goToStep(5);  // This shows step 5 indicators
       document.getElementById('panel-verify').classList.remove('hidden');
       document.getElementById('steps').classList.add('hidden');
+      startResendCooldown();
       return;
     }
 
