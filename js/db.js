@@ -1904,7 +1904,11 @@ async function verifyApplicantEmail(referenceNumber, otpCode, email) {
     if (apiResult.error || !apiResult.data?.verified) {
       return { success: false, message: apiResult.error?.message || 'Email verification failed.' };
     }
-    return { success: true, message: apiResult.data.message || 'Email verified successfully.' };
+    return {
+      success: true,
+      message: apiResult.data.message || 'Email verified successfully.',
+      application: apiResult.data.application || null,
+    };
   }
 
   // ── Demo / offline path ──
@@ -1925,7 +1929,11 @@ async function verifyApplicantEmail(referenceNumber, otpCode, email) {
 
   row.email_verified = true;
   _saveStore(rows);
-  return { success: true, message: 'Email verified successfully.' };
+  return {
+    success: true,
+    message: 'Email verified successfully.',
+    application: normalizeApplicationRecord(row),
+  };
 }
 
 /**
