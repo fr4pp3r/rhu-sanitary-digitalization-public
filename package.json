@@ -5,6 +5,7 @@
   "type": "module",
   "description": "NARRA MUNICIPAL HEALTH OFFICE sanitary permit portal",
   "dependencies": {
-    "@supabase/supabase-js": "^2.49.8"
+    "@supabase/supabase-js": "^2.49.8",
+    "nodemailer": "^10.6.7"
   }
 }

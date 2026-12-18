@@ -1,11 +1,12 @@
 /**
  * notify.js
  * Applicant email notification helpers for POST /api/notify.
- * Sends through the Brevo transactional API, which verifies a single sender
- * address (no owned domain required).
+ * Sends through SMTP (Gmail App Password by default) — no third-party account
+ * signup or phone verification required.
  */
 
-const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+const nodemailer = require('nodemailer');
+
 const DEFAULT_SENDER_NAME = 'RHU Sanitary Permit Portal';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -81,57 +82,41 @@ function buildNotificationEmail(application, event) {
 }
 
 /**
- * Send via the Brevo HTTP API. The sender must be a verified sender address
- * in the Brevo account (MAIL_FROM). Without BREVO_API_KEY the message is only
- * logged (demo mode).
+ * Send via SMTP (Gmail App Password by default). The From address is the
+ * authenticated account (SMTP_USER) — Gmail rejects mismatched senders.
+ * Without SMTP_USER/SMTP_PASS the message is only logged (demo mode).
  * @param {{ to: string, subject: string, html: string }} message
  * @returns {Promise<{ sent: boolean, reason?: string, id?: string }>}
  */
 async function sendEmail(message) {
-  const apiKey = process.env.BREVO_API_KEY;
-  if (!apiKey) {
-    console.log(`[DEMO] Email not sent (no BREVO_API_KEY). To: ${message.to} — ${message.subject}`);
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+  if (!user || !pass) {
+    console.log(`[DEMO] Email not sent (no SMTP_USER/SMTP_PASS). To: ${message.to} — ${message.subject}`);
     return { sent: false, reason: 'demo_mode' };
   }
 
-  const senderEmail = process.env.MAIL_FROM;
-  if (!senderEmail) {
-    console.error('MAIL_FROM is not set — Brevo needs a verified sender email address.');
-    return { sent: false, reason: 'provider_error' };
-  }
-
-  let response;
+  const port = Number(process.env.SMTP_PORT) || 465;
   try {
-    response = await fetch(BREVO_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'api-key': apiKey,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        sender: {
-          email: senderEmail,
-          name: process.env.MAIL_FROM_NAME || DEFAULT_SENDER_NAME,
-        },
-        to: [{ email: message.to }],
-        subject: message.subject,
-        htmlContent: message.html,
-      }),
+    // App passwords are displayed with spaces ("abcd efgh ijkl mnop"); Gmail's
+    // SMTP AUTH rejects the spaced form, so strip whitespace defensively.
+    const transport = nodemailer.createTransport({
+      host: process.env.SMTP_HOST || 'smtp.gmail.com',
+      port,
+      secure: port === 465,
+      auth: { user, pass: pass.replace(/\s+/g, '') },
     });
+    const info = await transport.sendMail({
+      from: `"${process.env.MAIL_FROM_NAME || DEFAULT_SENDER_NAME}" <${user}>`,
+      to: message.to,
+      subject: message.subject,
+      html: message.html,
+    });
+    return { sent: true, id: info?.messageId };
   } catch (error) {
-    console.error('Email provider request failed:', error);
+    console.error('Email send failed:', error);
     return { sent: false, reason: 'provider_error' };
   }
-
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    console.error(`Email provider rejected message (${response.status}): ${detail.slice(0, 300)}`);
-    return { sent: false, reason: 'provider_error' };
-  }
-
-  const payload = await response.json().catch(() => ({}));
-  return { sent: true, id: payload.messageId };
 }
 
 module.exports = {

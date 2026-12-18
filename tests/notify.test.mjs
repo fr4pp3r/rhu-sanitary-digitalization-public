@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const nodemailer = require('nodemailer');
 const { validateNotifyInput, buildNotificationEmail, sendEmail } = require('../api/_lib/notify.js');
 
 test('notify input accepts a reference number and normalizes the event', () => {
@@ -54,10 +55,11 @@ test('email builder returns null without an applicant email', () => {
   );
 });
 
-test('sendEmail only logs in demo mode without BREVO_API_KEY', async () => {
+test('sendEmail only logs in demo mode without SMTP_USER/SMTP_PASS', async () => {
   // Given
-  const previous = process.env.BREVO_API_KEY;
-  delete process.env.BREVO_API_KEY;
+  const previous = { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS };
+  delete process.env.SMTP_USER;
+  delete process.env.SMTP_PASS;
 
   try {
     // When
@@ -67,19 +69,37 @@ test('sendEmail only logs in demo mode without BREVO_API_KEY', async () => {
     assert.equal(result.sent, false);
     assert.equal(result.reason, 'demo_mode');
   } finally {
-    if (previous !== undefined) process.env.BREVO_API_KEY = previous;
+    if (previous.user !== undefined) process.env.SMTP_USER = previous.user;
+    if (previous.pass !== undefined) process.env.SMTP_PASS = previous.pass;
   }
 });
 
-test('sendEmail posts the message to the Brevo API', async () => {
+test('sendEmail sends the message through the SMTP transport', async () => {
   // Given
-  const previous = { key: process.env.BREVO_API_KEY, from: process.env.MAIL_FROM, fetch: globalThis.fetch };
-  process.env.BREVO_API_KEY = 'test-key';
-  process.env.MAIL_FROM = 'rhu.narra@gmail.com';
-  const calls = [];
-  globalThis.fetch = async (url, options) => {
-    calls.push({ url, options });
-    return { ok: true, json: async () => ({ messageId: 'email-1' }) };
+  const previous = {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+    name: process.env.MAIL_FROM_NAME,
+    host: process.env.SMTP_HOST,
+    port: process.env.SMTP_PORT,
+    createTransport: nodemailer.createTransport,
+  };
+  process.env.SMTP_USER = 'rhu.narra@gmail.com';
+  process.env.SMTP_PASS = 'abcd efgh ijkl mnop'; // spaced form must be stripped
+  process.env.MAIL_FROM_NAME = 'RHU Sanitary Permit Portal';
+  delete process.env.SMTP_HOST;
+  delete process.env.SMTP_PORT;
+
+  const transportConfigs = [];
+  const sentMessages = [];
+  nodemailer.createTransport = (config) => {
+    transportConfigs.push(config);
+    return {
+      sendMail: async (message) => {
+        sentMessages.push(message);
+        return { messageId: 'email-1' };
+      },
+    };
   };
 
   try {
@@ -89,29 +109,42 @@ test('sendEmail posts the message to the Brevo API', async () => {
     // Then
     assert.equal(result.sent, true);
     assert.equal(result.id, 'email-1');
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, 'https://api.brevo.com/v3/smtp/email');
-    assert.equal(calls[0].options.headers['api-key'], 'test-key');
-    const body = JSON.parse(calls[0].options.body);
-    assert.equal(body.sender.email, 'rhu.narra@gmail.com');
-    assert.equal(body.sender.name, 'RHU Sanitary Permit Portal');
-    assert.deepEqual(body.to, [{ email: 'a@b.c' }]);
-    assert.equal(body.subject, 's');
+    assert.equal(transportConfigs.length, 1);
+    assert.equal(transportConfigs[0].host, 'smtp.gmail.com');
+    assert.equal(transportConfigs[0].port, 465);
+    assert.equal(transportConfigs[0].secure, true);
+    assert.equal(transportConfigs[0].auth.user, 'rhu.narra@gmail.com');
+    assert.equal(transportConfigs[0].auth.pass, 'abcdefghijklmnop'); // spaces stripped
+    assert.equal(sentMessages.length, 1);
+    assert.equal(sentMessages[0].to, 'a@b.c');
+    assert.equal(sentMessages[0].subject, 's');
+    assert.equal(sentMessages[0].html, '<p>x</p>');
+    assert.equal(sentMessages[0].from, '"RHU Sanitary Permit Portal" <rhu.narra@gmail.com>');
   } finally {
-    globalThis.fetch = previous.fetch;
-    if (previous.key !== undefined) process.env.BREVO_API_KEY = previous.key;
-    else delete process.env.BREVO_API_KEY;
-    if (previous.from !== undefined) process.env.MAIL_FROM = previous.from;
-    else delete process.env.MAIL_FROM;
+    nodemailer.createTransport = previous.createTransport;
+    if (previous.user !== undefined) process.env.SMTP_USER = previous.user;
+    else delete process.env.SMTP_USER;
+    if (previous.pass !== undefined) process.env.SMTP_PASS = previous.pass;
+    else delete process.env.SMTP_PASS;
+    if (previous.name !== undefined) process.env.MAIL_FROM_NAME = previous.name;
+    else delete process.env.MAIL_FROM_NAME;
+    if (previous.host !== undefined) process.env.SMTP_HOST = previous.host;
+    if (previous.port !== undefined) process.env.SMTP_PORT = previous.port;
   }
 });
 
 test('sendEmail reports provider errors without throwing', async () => {
   // Given
-  const previous = { key: process.env.BREVO_API_KEY, from: process.env.MAIL_FROM, fetch: globalThis.fetch };
-  process.env.BREVO_API_KEY = 'test-key';
-  process.env.MAIL_FROM = 'rhu.narra@gmail.com';
-  globalThis.fetch = async () => ({ ok: false, status: 422, text: async () => 'nope' });
+  const previous = {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+    createTransport: nodemailer.createTransport,
+  };
+  process.env.SMTP_USER = 'rhu.narra@gmail.com';
+  process.env.SMTP_PASS = 'test-pass';
+  nodemailer.createTransport = () => ({
+    sendMail: async () => { throw new Error('SMTP connection refused'); },
+  });
 
   try {
     // When
@@ -121,10 +154,10 @@ test('sendEmail reports provider errors without throwing', async () => {
     assert.equal(result.sent, false);
     assert.equal(result.reason, 'provider_error');
   } finally {
-    globalThis.fetch = previous.fetch;
-    if (previous.key !== undefined) process.env.BREVO_API_KEY = previous.key;
-    else delete process.env.BREVO_API_KEY;
-    if (previous.from !== undefined) process.env.MAIL_FROM = previous.from;
-    else delete process.env.MAIL_FROM;
+    nodemailer.createTransport = previous.createTransport;
+    if (previous.user !== undefined) process.env.SMTP_USER = previous.user;
+    else delete process.env.SMTP_USER;
+    if (previous.pass !== undefined) process.env.SMTP_PASS = previous.pass;
+    else delete process.env.SMTP_PASS;
   }
 });
