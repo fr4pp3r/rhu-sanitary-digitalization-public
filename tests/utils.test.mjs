@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { toCsv } from '../js/utils.js';
+import { toCsv, isLocationField, formatCoords } from '../js/utils.js';
 
 test('toCsv joins rows with CRLF and leaves plain cells unquoted', () => {
   assert.equal(
@@ -19,4 +19,17 @@ test('toCsv quotes cells containing commas, quotes or newlines', () => {
 
 test('toCsv coerces numbers and renders null/undefined as empty cells', () => {
   assert.equal(toCsv([[1, 2.5], [null, undefined]]), '1,2.5\r\n,');
+});
+
+test('isLocationField matches known location field names and explicit location type', () => {
+  assert.equal(isLocationField({ name: 'business_address', type: 'text' }), true);
+  assert.equal(isLocationField({ name: 'destination', type: 'text' }), true);
+  assert.equal(isLocationField({ name: 'site_map', type: 'location' }), true);
+  assert.equal(isLocationField({ name: 'business_name', type: 'text' }), false);
+  assert.equal(isLocationField(null), false);
+});
+
+test('formatCoords renders lat,lng with 6 decimals', () => {
+  assert.equal(formatCoords(9.2671234, 118.36), '9.267123, 118.360000');
+  assert.equal(formatCoords('9.5', '121.1234567'), '9.500000, 121.123457');
 });

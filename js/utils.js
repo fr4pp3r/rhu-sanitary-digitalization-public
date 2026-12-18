@@ -224,6 +224,36 @@ function isOtpNotExpired(expiresAt) {
   return Date.now() < expiry.getTime();
 }
 
+/**
+ * Field names that represent a place the applicant should pin on a map.
+ * Deployed service definitions store these as `type: 'text'`; a map picker is
+ * rendered under them (in addition to any explicit `type: 'location'`).
+ */
+const LOCATION_FIELD_NAMES = [
+  'location', 'source_location', 'business_address', 'work_address',
+  'origin', 'destination', 'exhumation_site',
+];
+
+/**
+ * Check whether a dynamic service field should render a map location picker.
+ * @param {{name?: string, type?: string}|null} field
+ * @returns {boolean}
+ */
+function isLocationField(field) {
+  if (!field) return false;
+  return field.type === 'location' || LOCATION_FIELD_NAMES.includes(field.name);
+}
+
+/**
+ * Format coordinates as a stable "lat, lng" string (6 decimal places).
+ * @param {number|string} lat
+ * @param {number|string} lng
+ * @returns {string}
+ */
+function formatCoords(lat, lng) {
+  return `${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`;
+}
+
 export {
   generateReferenceNumber,
   formatFileSize,
@@ -241,5 +271,7 @@ export {
   hashOtp,
   getOtpExpiryTimestamp,
   isOtpNotExpired,
+  isLocationField,
+  formatCoords,
   OTP_EXPIRY_MS,
 };

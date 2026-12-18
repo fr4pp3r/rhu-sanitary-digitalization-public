@@ -6,6 +6,7 @@
   <meta name="description" content="Apply for sanitary and health-related permits online">
   <title>Apply – NARRA MUNICIPAL HEALTH OFFICE Services Portal</title>
   <link rel="stylesheet" href="css/styles.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
 </head>
 <body>
 
@@ -234,9 +235,10 @@
 <!-- Toast container (added dynamically by utils.js) -->
 <div id="toast-container" class="toast-container"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
 <script type="module">
 import { getApplicationTypes, initServiceTypes } from './js/data.js';
-import { getQueryParam, formatFileSize, fileIcon, showToast, escapeHtml } from './js/utils.js';
+import { getQueryParam, formatFileSize, fileIcon, showToast, escapeHtml, isLocationField, formatCoords } from './js/utils.js';
 import { submitApplication, uploadFile, verifyApplicantEmail, resendApplicantOtp } from './js/db.js';
 import { computeFeeSnapshot, normalizeFeeSchedule, supportsCategoryFees } from './js/fees.js';
 
@@ -248,6 +250,8 @@ const totalSteps = 4;
 const applicantData = {};
 const dynamicData   = {};
 const uploadedFiles = {};  // field_name → [{file, url}]
+const locationPickers = {};  // field_name → {map, marker, init}
+const NARRA_CENTER = [9.267, 118.367];  // default map view: Narra, Palawan
 let appType = null;
 let currentReferenceNumber = null;  // Track reference number after submission
 let emailVerified = false;  // Track if email has been verified
@@ -390,6 +394,7 @@ function goToStep(n) {
     }
   }
   currentStep = n;
+  if (n === 2) initLocationMaps();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -447,13 +452,16 @@ function buildDynamicFields(type) {
       input = `<textarea id="df-${escapeHtml(f.name)}" name="${escapeHtml(f.name)}" class="form-control"
                          rows="3" ${f.required ? 'required' : ''}></textarea>`;
     } else {
-      input = `<input type="${escapeHtml(f.type)}" id="df-${escapeHtml(f.name)}" name="${escapeHtml(f.name)}"
+      const inputType = f.type === 'location' ? 'text' : f.type;
+      input = `<input type="${escapeHtml(inputType)}" id="df-${escapeHtml(f.name)}" name="${escapeHtml(f.name)}"
                       class="form-control" ${f.required ? 'required' : ''} />`;
     }
 
     group.innerHTML = `<label for="df-${escapeHtml(f.name)}">${labelText}</label>${input}
-                       <div class="form-error" id="df-err-${escapeHtml(f.name)}">This field is required.</div>`;
+                       <div class="form-error" id="df-err-${escapeHtml(f.name)}">This field is required.</div>
+                       ${locationPickerHtml(f)}`;
     container.appendChild(group);
+    if (isLocationField(f)) setupLocationPicker(f);
     const dynamicInput = group.querySelector('input, select, textarea');
     if (dynamicInput) {
       dynamicInput.addEventListener('input', updateServiceFeePreview);
@@ -462,6 +470,96 @@ function buildDynamicFields(type) {
   });
 
   updateServiceFeePreview();
+}
+
+// ── Location pickers (Step 2) ─────────────────────────────────────────────────
+function locationPickerHtml(field) {
+  const n = escapeHtml(field.name);
+  return `
+    <div style="margin-top:.5rem;">
+      <div id="df-${n}-map" role="application"
+           aria-label="Map: tap to pin the location for ${escapeHtml(field.label)}"
+           style="height:260px;border-radius:.5rem;border:1px solid var(--gray-200);position:relative;z-index:0;"></div>
+      <div style="display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-top:.5rem;">
+        <span id="df-${n}-coords" style="font-size:.82rem;color:var(--gray-600);">No pin set — tap the map or use your device location (optional).</span>
+        <button type="button" class="btn btn-outline" id="df-${n}-gps" style="padding:.25rem .7rem;font-size:.82rem;">📍 Use my location</button>
+        <button type="button" class="btn btn-outline" id="df-${n}-clear" style="padding:.25rem .7rem;font-size:.82rem;" hidden>Clear pin</button>
+      </div>
+    </div>`;
+}
+
+function setupLocationPicker(field) {
+  const mapEl    = document.getElementById(`df-${field.name}-map`);
+  const gpsBtn   = document.getElementById(`df-${field.name}-gps`);
+  const clearBtn = document.getElementById(`df-${field.name}-clear`);
+  const coordsEl = document.getElementById(`df-${field.name}-coords`);
+  if (!mapEl) return;
+
+  if (typeof L === 'undefined') {  // CDN unreachable (offline) — typing the address still works
+    mapEl.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;padding:1rem;text-align:center;color:var(--gray-500);font-size:.85rem;">
+      Map could not be loaded (offline?). You can still type the address above.</div>`;
+    gpsBtn.hidden = true;
+    return;
+  }
+
+  const picker = { map: null, marker: null };
+  locationPickers[field.name] = picker;
+
+  gpsBtn.addEventListener('click', () => {
+    if (!navigator.geolocation) { showToast('Geolocation is not supported by this browser.', 'warning'); return; }
+    gpsBtn.disabled = true;
+    navigator.geolocation.getCurrentPosition(pos => {
+      gpsBtn.disabled = false;
+      const ll = L.latLng(pos.coords.latitude, pos.coords.longitude);
+      picker.map.setView(ll, 16);
+      setPin(picker, field.name, ll);
+    }, () => {
+      gpsBtn.disabled = false;
+      showToast('Could not get your location. Tap the map to set the pin.', 'warning');
+    }, { enableHighAccuracy: true, timeout: 10000 });
+  });
+
+  clearBtn.addEventListener('click', () => {
+    if (picker.marker) { picker.map.removeLayer(picker.marker); picker.marker = null; }
+    coordsEl.textContent = 'No pin set — tap the map or use your device location (optional).';
+    clearBtn.hidden = true;
+    delete dynamicData[`${field.name}_coords`];
+  });
+
+  // Defer L.map() until the panel is visible; maps created in hidden
+  // containers compute a broken size.
+  picker.init = () => {
+    if (picker.map) { picker.map.invalidateSize(); return; }
+    picker.map = L.map(mapEl).setView(NARRA_CENTER, 13);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(picker.map);
+    picker.map.on('click', e => setPin(picker, field.name, e.latlng));
+  };
+}
+
+function setPin(picker, fieldName, latlng) {
+  if (picker.marker) picker.marker.setLatLng(latlng);
+  else picker.marker = L.marker(latlng).addTo(picker.map);
+  document.getElementById(`df-${fieldName}-coords`).textContent = `📍 Pinned: ${formatCoords(latlng.lat, latlng.lng)}`;
+  document.getElementById(`df-${fieldName}-clear`).hidden = false;
+}
+
+function initLocationMaps() {
+  if (!appType) return;
+  appType.fields.filter(isLocationField).forEach(f => {
+    locationPickers[f.name]?.init?.();
+  });
+}
+
+function syncLocationCoords() {
+  if (!appType) return;
+  appType.fields.filter(isLocationField).forEach(f => {
+    const marker = locationPickers[f.name]?.marker;
+    if (marker) dynamicData[`${f.name}_coords`] = formatCoords(marker.getLatLng().lat, marker.getLatLng().lng);
+    else delete dynamicData[`${f.name}_coords`];
+  });
 }
 
 document.getElementById('btn-back-1').addEventListener('click', () => goToStep(1));
@@ -482,7 +580,9 @@ document.getElementById('btn-next-2').addEventListener('click', () => {
       dynamicData[f.name] = el.value.trim();
     }
   });
-  if (ok) goToStep(3);
+  if (!ok) return;
+  syncLocationCoords();
+  goToStep(3);
 });
 
 // ── File uploads (Step 3) ─────────────────────────────────────────────────────
@@ -617,7 +717,10 @@ function buildReview() {
     html += `<div style="margin-bottom:1rem;">
       <h4 style="font-size:.9rem;color:var(--gray-600);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.75rem;">Application Details</h4>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:.6rem;">
-        ${appType.fields.map(f => entry(f.label, dynamicData[f.name] || '—')).join('')}
+        ${appType.fields.map(f => {
+          const coords = dynamicData[`${f.name}_coords`];
+          return entry(f.label, (dynamicData[f.name] || '—') + (coords ? ` (📍 ${coords})` : ''));
+        }).join('')}
       </div>
     </div>`;
   }
