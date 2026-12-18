@@ -50,6 +50,21 @@ begin
     check (status in ('pending','for_payment','seminar_scheduled','approved','rejected','needs_revision','inspection_scheduled','inspection_completed'));
 end $$;
 
+-- ── Table: pending_applications ──────────────────────────────
+-- Staging for applications awaiting email OTP verification.
+-- Rows are promoted into applications by the verify-email endpoint and
+-- deleted; expired rows are pruned on each new submission. Server-only:
+-- RLS enabled with no policies (service role bypasses RLS).
+create table if not exists public.pending_applications (
+  id               uuid         primary key default gen_random_uuid(),
+  reference_number text         not null unique,
+  email            text         not null,
+  payload          jsonb        not null,
+  otp_hash         text         check (otp_hash is null or otp_hash ~ '^[0-9a-f]{64}$'),
+  otp_expires_at   timestamptz  not null,
+  created_at       timestamptz  not null default now()
+);
+
 -- ── Table: application_details ───────────────────────────────
 -- Flexible key-value rows for different application types
 create table if not exists public.application_details (
@@ -282,6 +297,7 @@ alter table public.logs                   enable row level security;
 alter table public.staff_members          enable row level security;
 alter table public.upload_sessions        enable row level security;
 alter table public.inspections            enable row level security;
+alter table public.pending_applications   enable row level security;
 
 revoke all on table
   public.applications,
@@ -295,7 +311,8 @@ revoke all on table
   public.logs,
   public.staff_members,
   public.upload_sessions,
-  public.inspections
+  public.inspections,
+  public.pending_applications
 from anon, authenticated;
 
 grant select on public.service_types to anon;

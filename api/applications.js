@@ -3,6 +3,8 @@ const { sendJson, methodNotAllowed, readString } = require('./_lib/http');
 const { generateOtp, hashOtp, getOtpExpiryTimestamp, buildOtpEmail } = require('./_lib/otp');
 const { sendEmail } = require('./_lib/notify');
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const CATEGORY_FEE_SERVICE_IDS = new Set([
   'health_card_non_food_handlers_green',
   'provisional_sanitary_permit_new_business',
@@ -137,6 +139,14 @@ module.exports = async function handler(req, res) {
     sendJson(res, 400, { error: { message: 'Missing required application fields.' } });
     return;
   }
+  if (!email) {
+    sendJson(res, 400, { error: { message: 'Email address is required.' } });
+    return;
+  }
+  if (!EMAIL_PATTERN.test(email)) {
+    sendJson(res, 400, { error: { message: 'A valid email address is required.' } });
+    return;
+  }
 
   try {
     const sb = getServerClient();
@@ -154,42 +164,44 @@ module.exports = async function handler(req, res) {
       return;
     }
 
-    // Generate OTP for email verification if email provided
-    let otpHash = null;
-    let otpExpiresAt = null;
-    let otpCode = null;
-    if (email) {
-      otpCode = generateOtp();
-      otpHash = hashOtp(otpCode);
-      otpExpiresAt = getOtpExpiryTimestamp();
-    }
+    // Generate OTP for email verification
+    const otpCode = generateOtp();
+    const otpHash = hashOtp(otpCode);
+    const otpExpiresAt = getOtpExpiryTimestamp();
     
-    let appRow = null;
+    // Prune expired staging rows (best-effort housekeeping)
+    await sb
+      .from('pending_applications')
+      .delete()
+      .lt('otp_expires_at', new Date().toISOString());
+
+    let pendingRow = null;
     let insertError = null;
     let referenceNumber = null;
 
     for (let i = 0; i < 3; i += 1) {
       referenceNumber = createReferenceNumber();
       const { data, error } = await sb
-        .from('applications')
+        .from('pending_applications')
         .insert({
           reference_number: referenceNumber,
-          applicant_name: applicantName,
-          contact_info: contactInfo,
-          application_type: applicationType,
-          fee_amount: feeSnapshot.amount,
-          fee_category: feeSnapshot.category,
-          status: 'pending',
-          email: email || null,
+          email,
+          payload: {
+            applicant_name: applicantName,
+            contact_info: contactInfo,
+            application_type: applicationType,
+            fee_amount: feeSnapshot.amount,
+            fee_category: feeSnapshot.category,
+            details,
+          },
           otp_hash: otpHash,
           otp_expires_at: otpExpiresAt,
-          email_verified: false,
         })
-        .select('id, reference_number, applicant_name, application_type, fee_amount, fee_category, status, created_at, updated_at, email, email_verified')
+        .select('reference_number')
         .single();
 
       if (!error) {
-        appRow = data;
+        pendingRow = data;
         insertError = null;
         break;
       }
@@ -198,28 +210,14 @@ module.exports = async function handler(req, res) {
       if (error.code !== '23505') break;
     }
 
-    if (insertError || !appRow) {
+    if (insertError || !pendingRow) {
       sendJson(res, 500, { error: { message: 'Failed to create application.' } });
       return;
     }
 
-    const detailRows = Object.entries(details).map(([fieldName, fieldValue]) => ({
-      application_id: appRow.id,
-      field_name: String(fieldName || '').slice(0, 120),
-      field_value: String(fieldValue ?? '').slice(0, 2000),
-    }));
-
-    if (detailRows.length > 0) {
-      const { error: detailsError } = await sb.from('application_details').insert(detailRows);
-      if (detailsError) {
-        sendJson(res, 500, { error: { message: 'Failed to save application details.' } });
-        return;
-      }
-    }
-
-    // Send the OTP email (best-effort: creation is not rolled back if sending fails)
+    // Send the OTP email (best-effort: staging is not rolled back if sending fails)
     let otpSent = false;
-    if (email && otpCode) {
+    if (otpCode) {
       const otpSend = await sendEmail(buildOtpEmail({ to: email, otp: otpCode, referenceNumber }));
       otpSent = otpSend.sent;
       if (!otpSend.sent) {
@@ -230,9 +228,8 @@ module.exports = async function handler(req, res) {
 
     sendJson(res, 200, {
       data: {
-        ...appRow,
-        email_provided: !!email,
-        requires_email_verification: !!email,
+        reference_number: referenceNumber,
+        requires_email_verification: true,
         otp_sent: otpSent,
       },
     });

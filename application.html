@@ -92,9 +92,10 @@
 
         <div class="form-row">
           <div class="form-group">
-            <label for="email_address">Email Address</label>
+            <label for="email_address">Email Address <span class="required" aria-label="required">*</span></label>
             <input type="email" id="email_address" name="email_address" class="form-control"
-                   placeholder="optional" autocomplete="email" />
+                   placeholder="you@example.com" autocomplete="email" required aria-required="true" />
+            <div class="form-error" id="err-email_address" role="alert">Please enter your email address.</div>
           </div>
           <div class="form-group">
             <label for="home_address">Home Address <span class="required" aria-label="required">*</span></label>
@@ -403,7 +404,7 @@ document.getElementById('form-applicant').addEventListener('submit', e => {
 
 function validateApplicantForm() {
   let ok = true;
-  ['applicant_name','contact_number','home_address'].forEach(id => {
+  ['applicant_name','contact_number','email_address','home_address'].forEach(id => {
     const el  = document.getElementById(id);
     const err = document.getElementById(`err-${id}`);
     if (!el.value.trim()) {
@@ -788,6 +789,26 @@ document.getElementById('btn-verify-email').addEventListener('click', async () =
     if (result.success) {
       emailVerified = true;
       showToast('Email verified successfully!', 'success');
+
+      // Upload files now that the application exists (created by verification)
+      const app = result.application;
+      if (app && appType) {
+        for (const fDef of appType.files) {
+          const files = uploadedFiles[fDef.name] || [];
+          for (const entry of files) {
+            const { url, error: upErr } = await uploadFile(app.id, entry.file, undefined, {
+              fieldName: fDef.name,
+              referenceNumber: app.reference_number,
+            });
+            if (upErr) {
+              console.warn(`Failed to upload ${entry.file.name}:`, upErr.message);
+            } else {
+              entry.url = url;
+            }
+          }
+        }
+      }
+
       goToStep(5);  // Go to success step
 
       // Update success panel
@@ -879,7 +900,7 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
       if (appRecord.otp_sent) {
         showToast('Verification email sent! Check your inbox.', 'success', 5000);
       } else {
-        showToast('Demo mode: verification code printed to the browser console (F12).', 'info', 5000);
+        showToast('Verification email could not be sent — use "Resend" below to try again. (Demo mode prints the code to the browser console.)', 'warning', 5000);
       }
 
       // Show verification step
@@ -890,30 +911,10 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
       return;
     }
 
-    // 2. Upload files (only if no email verification needed)
-    if (!appRecord.requires_email_verification || !appRecord.email_provided) {
-    if (appType) {
-      for (const fDef of appType.files) {
-        const files = uploadedFiles[fDef.name] || [];
-        for (const entry of files) {
-          const { url, error: upErr } = await uploadFile(appRecord.id, entry.file, undefined, {
-            fieldName: fDef.name,
-            referenceNumber: appRecord.reference_number,
-          });
-          if (upErr) {
-            console.warn(`Failed to upload ${entry.file.name}:`, upErr.message);
-          } else {
-            entry.url = url;
-          }
-        }
-      }
-    }
-    }
-
-    // 3. Show success
-     goToPanel('success');
-     document.getElementById('ref-display').textContent = appRecord.reference_number;
-     document.getElementById('panel-success').classList.remove('hidden');
+    // 2. Show success — uploads happen after email verification (btn-verify-email handler)
+    goToPanel('success');
+    document.getElementById('ref-display').textContent = appRecord.reference_number;
+    document.getElementById('panel-success').classList.remove('hidden');
     document.getElementById('steps').classList.add('hidden');
 
   } catch (err) {

@@ -1,11 +1,37 @@
 /**
  * api/applications/verify-email.js
- * Verify an applicant's email with the OTP issued at submission.
+ * Verify an applicant's email with the OTP issued at submission, then create
+ * the application from its pending_applications staging row.
  */
 
 const { getServerClient } = require('../_lib/supabase');
 const { sendJson, methodNotAllowed, readString } = require('../_lib/http');
 const { otpMatches, isOtpNotExpired } = require('../_lib/otp');
+
+function expandPendingApplication(pendingRow) {
+  const payload = pendingRow.payload && typeof pendingRow.payload === 'object' ? pendingRow.payload : {};
+
+  const applicationInsert = {
+    reference_number: pendingRow.reference_number,
+    applicant_name: payload.applicant_name,
+    contact_info: payload.contact_info,
+    application_type: payload.application_type,
+    fee_amount: payload.fee_amount ?? null,
+    fee_category: payload.fee_category ?? null,
+    status: 'pending',
+    email: pendingRow.email,
+    email_verified: true,
+  };
+
+  const details = payload.details && typeof payload.details === 'object' ? payload.details : {};
+  const detailRows = Object.entries(details).map(([fieldName, fieldValue]) => ({
+    application_id: pendingRow.id,
+    field_name: String(fieldName || '').slice(0, 120),
+    field_value: String(fieldValue ?? '').slice(0, 2000),
+  }));
+
+  return { applicationInsert, detailRows };
+}
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -31,60 +57,86 @@ module.exports = async function handler(req, res) {
   try {
     const sb = getServerClient();
 
-    // Find the application by reference number
-    const { data: app, error: appError } = await sb
-      .from('applications')
-      .select('id, email, otp_hash, otp_expires_at, email_verified')
+    // Find the pending application by reference number
+    const { data: pending, error: pendingError } = await sb
+      .from('pending_applications')
+      .select('id, reference_number, email, otp_hash, otp_expires_at, payload')
       .eq('reference_number', referenceNumber)
       .single();
 
-    if (appError || !app) {
-      sendJson(res, 404, { error: { message: 'Application not found.' } });
-      return;
-    }
-
-    // Check if already verified
-    if (app.email_verified) {
-      sendJson(res, 200, { 
-        data: { verified: true, message: 'Email already verified.' } 
-      });
+    if (pendingError || !pending) {
+      sendJson(res, 404, { error: { message: 'Application not found or already verified.' } });
       return;
     }
 
     // Verify email matches
-    if (app.email !== email) {
+    if (pending.email !== email) {
       sendJson(res, 403, { error: { message: 'Email does not match application.' } });
       return;
     }
 
     // Check OTP expiry
-    if (!isOtpNotExpired(app.otp_expires_at)) {
+    if (!isOtpNotExpired(pending.otp_expires_at)) {
       sendJson(res, 400, { error: { message: 'OTP has expired. Please request a new one.' } });
       return;
     }
 
     // Verify OTP
-    if (!otpMatches(otpCode, app.otp_hash)) {
+    if (!otpMatches(otpCode, pending.otp_hash)) {
       sendJson(res, 401, { error: { message: 'Invalid OTP code.' } });
       return;
     }
 
-    // Mark email as verified
-    const { error: updateError } = await sb
-      .from('applications')
-      .update({ email_verified: true })
-      .eq('id', app.id);
+    const { applicationInsert, detailRows } = expandPendingApplication(pending);
 
-    if (updateError) {
-      sendJson(res, 500, { error: { message: 'Failed to verify email.' } });
+    // Promote the staging row into a real application. A duplicate reference
+    // means a previous attempt already promoted it (retry after a partial
+    // failure, or a double verify) — finish the remaining steps instead of 500ing.
+    let created = null;
+    const { data: inserted, error: insertError } = await sb
+      .from('applications')
+      .insert(applicationInsert)
+      .select('id, reference_number, applicant_name, application_type, fee_amount, fee_category, status, email, created_at')
+      .single();
+
+    if (insertError && insertError.code === '23505') {
+      const { data: existing, error: fetchError } = await sb
+        .from('applications')
+        .select('id, reference_number, applicant_name, application_type, fee_amount, fee_category, status, email, created_at')
+        .eq('reference_number', applicationInsert.reference_number)
+        .single();
+      if (fetchError || !existing) {
+        sendJson(res, 500, { error: { message: 'Failed to create application.' } });
+        return;
+      }
+      created = existing;
+    } else if (insertError || !inserted) {
+      sendJson(res, 500, { error: { message: 'Failed to create application.' } });
       return;
+    } else {
+      created = inserted;
     }
 
-    sendJson(res, 200, { 
-      data: { verified: true, message: 'Email verified successfully.' } 
+    if (detailRows.length > 0) {
+      const { error: detailsError } = await sb
+        .from('application_details')
+        .insert(detailRows.map((row) => ({ ...row, application_id: created.id })));
+      if (detailsError) {
+        sendJson(res, 500, { error: { message: 'Failed to save application details.' } });
+        return;
+      }
+    }
+
+    // Remove the staging row: verification is complete
+    await sb.from('pending_applications').delete().eq('id', pending.id);
+
+    sendJson(res, 200, {
+      data: { verified: true, message: 'Email verified successfully.', application: created },
     });
 
   } catch (error) {
     sendJson(res, 500, { error: { message: 'Verification failed.' } });
   }
 };
+
+module.exports.expandPendingApplication = expandPendingApplication;
