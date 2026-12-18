@@ -1,6 +1,6 @@
 /**
  * api/applications/resend-otp.js
- * Resend OTP for email verification.
+ * Resend the OTP for a pending email verification (pre-application staging row).
  */
 
 const { getServerClient } = require('../_lib/supabase');
@@ -25,26 +25,20 @@ module.exports = async function handler(req, res) {
   try {
     const sb = getServerClient();
 
-    // Find the application by reference number
-    const { data: app, error: appError } = await sb
-      .from('applications')
-      .select('id, email, email_verified')
+    // Find the pending application by reference number
+    const { data: pending, error: pendingError } = await sb
+      .from('pending_applications')
+      .select('id, email')
       .eq('reference_number', referenceNumber)
       .single();
 
-    if (appError || !app) {
-      sendJson(res, 404, { error: { message: 'Application not found.' } });
-      return;
-    }
-
-    // Check if already verified
-    if (app.email_verified) {
-      sendJson(res, 400, { error: { message: 'Email already verified.' } });
+    if (pendingError || !pending) {
+      sendJson(res, 404, { error: { message: 'No pending verification found for this reference number. Please submit a new application.' } });
       return;
     }
 
     // Verify email matches
-    if (app.email !== email) {
+    if (pending.email !== email) {
       sendJson(res, 403, { error: { message: 'Email does not match application.' } });
       return;
     }
@@ -54,11 +48,11 @@ module.exports = async function handler(req, res) {
     const otpHash = hashOtp(otp);
     const otpExpiresAt = getOtpExpiryTimestamp();
 
-    // Update the application with new OTP
+    // Update the pending application with new OTP
     const { error: updateError } = await sb
-      .from('applications')
+      .from('pending_applications')
       .update({ otp_hash: otpHash, otp_expires_at: otpExpiresAt })
-      .eq('id', app.id);
+      .eq('id', pending.id);
 
     if (updateError) {
       sendJson(res, 500, { error: { message: 'Failed to resend OTP.' } });
@@ -72,8 +66,8 @@ module.exports = async function handler(req, res) {
       console.log(`[DEMO] OTP ${otp} for ${email} (ref: ${referenceNumber})`);
     }
 
-    sendJson(res, 200, { 
-      data: { sent: otpSend.sent, message: otpSend.sent ? 'OTP resent successfully.' : 'Email could not be sent — the code was printed to the server console instead.' } 
+    sendJson(res, 200, {
+      data: { sent: otpSend.sent, message: otpSend.sent ? 'OTP resent successfully.' : 'Email could not be sent — the code was printed to the server console instead.' }
     });
 
   } catch (error) {
