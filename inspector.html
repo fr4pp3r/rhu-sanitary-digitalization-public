@@ -21,7 +21,7 @@
         <div id="inspector-email" style="font-size:.78rem;color:var(--gray-600);"></div>
       </div>
     </div>
-    <a href="./admin/dashboard.html" id="admin-console-link" style="font-size:.85rem;display:none;">Admin console →</a>
+    <button id="btn-logout" class="btn btn-outline btn-sm">Sign Out</button>
   </header>
 
   <div id="connection-bar" class="card" style="margin-bottom:.75rem;">
@@ -105,7 +105,12 @@ const syncBadge = { synced: '', draft: 'badge-pending', pending_sync: 'badge-pay
     : { uid: (await getSessionUserId()), email: auth.email, demo: false };
 
   document.getElementById('inspector-email').textContent = identity.email;
-  if (auth.role !== 'inspector') document.getElementById('admin-console-link').style.display = '';
+
+  document.getElementById('btn-logout').addEventListener('click', async () => {
+    const sb = getSupabaseClient();
+    if (sb) await sb.auth.signOut();
+    window.location.href = './admin/login.html';
+  });
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
