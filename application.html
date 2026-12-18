@@ -900,7 +900,7 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
       if (appRecord.otp_sent) {
         showToast('Verification email sent! Check your inbox.', 'success', 5000);
       } else {
-        showToast('Demo mode: verification code printed to the browser console (F12).', 'info', 5000);
+        showToast('Verification email could not be sent — use "Resend" below to try again. (Demo mode prints the code to the browser console.)', 'warning', 5000);
       }
 
       // Show verification step

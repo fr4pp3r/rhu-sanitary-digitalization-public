@@ -89,16 +89,32 @@ module.exports = async function handler(req, res) {
 
     const { applicationInsert, detailRows } = expandPendingApplication(pending);
 
-    // Promote the staging row into a real application
-    const { data: created, error: insertError } = await sb
+    // Promote the staging row into a real application. A duplicate reference
+    // means a previous attempt already promoted it (retry after a partial
+    // failure, or a double verify) — finish the remaining steps instead of 500ing.
+    let created = null;
+    const { data: inserted, error: insertError } = await sb
       .from('applications')
       .insert(applicationInsert)
       .select('id, reference_number, applicant_name, application_type, fee_amount, fee_category, status, email, created_at')
       .single();
 
-    if (insertError || !created) {
+    if (insertError && insertError.code === '23505') {
+      const { data: existing, error: fetchError } = await sb
+        .from('applications')
+        .select('id, reference_number, applicant_name, application_type, fee_amount, fee_category, status, email, created_at')
+        .eq('reference_number', applicationInsert.reference_number)
+        .single();
+      if (fetchError || !existing) {
+        sendJson(res, 500, { error: { message: 'Failed to create application.' } });
+        return;
+      }
+      created = existing;
+    } else if (insertError || !inserted) {
       sendJson(res, 500, { error: { message: 'Failed to create application.' } });
       return;
+    } else {
+      created = inserted;
     }
 
     if (detailRows.length > 0) {
