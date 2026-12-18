@@ -474,6 +474,7 @@ function buildDynamicFields(type) {
 
 // ── Location pickers (Step 2) ─────────────────────────────────────────────────
 function locationPickerHtml(field) {
+  if (!isLocationField(field)) return '';
   const n = escapeHtml(field.name);
   return `
     <div style="margin-top:.5rem;">
