@@ -216,6 +216,17 @@
     <a class="btn btn-primary" href="/status.html">Check Application Status</a>
   </div>
 
+  <!-- Upload progress overlay: shown while documents upload after verification -->
+  <div id="upload-overlay" class="hidden" role="status" aria-live="polite"
+       style="position:fixed; inset:0; z-index:1000; background:rgba(255,255,255,.88); display:flex; align-items:center; justify-content:center;">
+    <div style="text-align:center; padding:1.5rem 2.5rem; background:#fff; border:1px solid var(--gray-200); border-radius:.75rem; box-shadow:0 8px 24px rgba(0,0,0,.08);">
+      <div style="font-size:2.2rem;" aria-hidden="true">⏳</div>
+      <p style="margin:.75rem 0 .25rem; font-weight:600;">Uploading your documents…</p>
+      <p id="upload-progress" style="margin:0; color:var(--gray-500); font-size:.85rem;"></p>
+      <p style="margin:.5rem 0 0; color:var(--gray-500); font-size:.8rem;">Please keep this page open.</p>
+    </div>
+  </div>
+
 </main>
 
 <section class="container" id="service-overview" style="padding-top:1rem;" aria-labelledby="overview-heading">
@@ -791,21 +802,38 @@ document.getElementById('btn-verify-email').addEventListener('click', async () =
 
       // Upload files now that the application exists (created by verification)
       const app = result.application;
+      const toUpload = [];
       if (app && appType) {
         for (const fDef of appType.files) {
-          const files = uploadedFiles[fDef.name] || [];
-          for (const entry of files) {
-            const { url, error: upErr } = await uploadFile(app.id, entry.file, undefined, {
-              fieldName: fDef.name,
-              referenceNumber: app.reference_number,
-            });
-            if (upErr) {
-              console.warn(`Failed to upload ${entry.file.name}:`, upErr.message);
-            } else {
-              entry.url = url;
-            }
+          for (const entry of (uploadedFiles[fDef.name] || [])) {
+            toUpload.push({ fDef, entry });
           }
         }
+      }
+
+      const overlay = document.getElementById('upload-overlay');
+      const progressLabel = document.getElementById('upload-progress');
+      if (toUpload.length > 0) {
+        overlay.classList.remove('hidden');
+      }
+
+      try {
+        let uploaded = 0;
+        for (const { fDef, entry } of toUpload) {
+          progressLabel.textContent = `${uploaded + 1} of ${toUpload.length}`;
+          const { url, error: upErr } = await uploadFile(app.id, entry.file, undefined, {
+            fieldName: fDef.name,
+            referenceNumber: app.reference_number,
+          });
+          uploaded += 1;
+          if (upErr) {
+            console.warn(`Failed to upload ${entry.file.name}:`, upErr.message);
+          } else {
+            entry.url = url;
+          }
+        }
+      } finally {
+        if (toUpload.length > 0) overlay.classList.add('hidden');
       }
 
       goToStep(5);  // Go to success step
