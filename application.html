@@ -720,11 +720,10 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
 
     if (appErr) throw new Error(appErr.message || 'Submission failed.');
 
-    appRecord = submittedApp;
-    currentReferenceNumber = submittedApp.reference_number;
+    currentReferenceNumber = appRecord.reference_number;
 
     // Check if email was provided and needs verification
-    if (submittedApp.requires_email_verification && submittedApp.email_provided) {
+    if (appRecord.requires_email_verification && appRecord.email_provided) {
       // Store email for verification
       document.getElementById('verify-email-display').textContent = applicantData.email_address || 'your email';
       
@@ -743,7 +742,7 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
     }
 
     // 2. Upload files (only if no email verification needed)
-    if (!submittedApp.requires_email_verification || !submittedApp.email_provided) {
+    if (!appRecord.requires_email_verification || !appRecord.email_provided) {
     if (appType) {
       for (const fDef of appType.files) {
         const files = uploadedFiles[fDef.name] || [];
@@ -759,6 +758,7 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
           }
         }
       }
+    }
     }
 
     // 3. Show success
