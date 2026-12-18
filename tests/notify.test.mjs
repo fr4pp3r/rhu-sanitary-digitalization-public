@@ -54,10 +54,10 @@ test('email builder returns null without an applicant email', () => {
   );
 });
 
-test('sendEmail only logs in demo mode without RESEND_API_KEY', async () => {
+test('sendEmail only logs in demo mode without BREVO_API_KEY', async () => {
   // Given
-  const previous = process.env.RESEND_API_KEY;
-  delete process.env.RESEND_API_KEY;
+  const previous = process.env.BREVO_API_KEY;
+  delete process.env.BREVO_API_KEY;
 
   try {
     // When
@@ -67,18 +67,19 @@ test('sendEmail only logs in demo mode without RESEND_API_KEY', async () => {
     assert.equal(result.sent, false);
     assert.equal(result.reason, 'demo_mode');
   } finally {
-    if (previous !== undefined) process.env.RESEND_API_KEY = previous;
+    if (previous !== undefined) process.env.BREVO_API_KEY = previous;
   }
 });
 
-test('sendEmail posts the message to the Resend API', async () => {
+test('sendEmail posts the message to the Brevo API', async () => {
   // Given
-  const previous = { key: process.env.RESEND_API_KEY, fetch: globalThis.fetch };
-  process.env.RESEND_API_KEY = 'test-key';
+  const previous = { key: process.env.BREVO_API_KEY, from: process.env.MAIL_FROM, fetch: globalThis.fetch };
+  process.env.BREVO_API_KEY = 'test-key';
+  process.env.MAIL_FROM = 'rhu.narra@gmail.com';
   const calls = [];
   globalThis.fetch = async (url, options) => {
     calls.push({ url, options });
-    return { ok: true, json: async () => ({ id: 'email-1' }) };
+    return { ok: true, json: async () => ({ messageId: 'email-1' }) };
   };
 
   try {
@@ -89,20 +90,27 @@ test('sendEmail posts the message to the Resend API', async () => {
     assert.equal(result.sent, true);
     assert.equal(result.id, 'email-1');
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, 'https://api.resend.com/emails');
-    assert.equal(calls[0].options.headers.Authorization, 'Bearer test-key');
-    assert.equal(JSON.parse(calls[0].options.body).to, 'a@b.c');
+    assert.equal(calls[0].url, 'https://api.brevo.com/v3/smtp/email');
+    assert.equal(calls[0].options.headers['api-key'], 'test-key');
+    const body = JSON.parse(calls[0].options.body);
+    assert.equal(body.sender.email, 'rhu.narra@gmail.com');
+    assert.equal(body.sender.name, 'RHU Sanitary Permit Portal');
+    assert.deepEqual(body.to, [{ email: 'a@b.c' }]);
+    assert.equal(body.subject, 's');
   } finally {
     globalThis.fetch = previous.fetch;
-    if (previous.key !== undefined) process.env.RESEND_API_KEY = previous.key;
-    else delete process.env.RESEND_API_KEY;
+    if (previous.key !== undefined) process.env.BREVO_API_KEY = previous.key;
+    else delete process.env.BREVO_API_KEY;
+    if (previous.from !== undefined) process.env.MAIL_FROM = previous.from;
+    else delete process.env.MAIL_FROM;
   }
 });
 
 test('sendEmail reports provider errors without throwing', async () => {
   // Given
-  const previous = { key: process.env.RESEND_API_KEY, fetch: globalThis.fetch };
-  process.env.RESEND_API_KEY = 'test-key';
+  const previous = { key: process.env.BREVO_API_KEY, from: process.env.MAIL_FROM, fetch: globalThis.fetch };
+  process.env.BREVO_API_KEY = 'test-key';
+  process.env.MAIL_FROM = 'rhu.narra@gmail.com';
   globalThis.fetch = async () => ({ ok: false, status: 422, text: async () => 'nope' });
 
   try {
@@ -114,7 +122,9 @@ test('sendEmail reports provider errors without throwing', async () => {
     assert.equal(result.reason, 'provider_error');
   } finally {
     globalThis.fetch = previous.fetch;
-    if (previous.key !== undefined) process.env.RESEND_API_KEY = previous.key;
-    else delete process.env.RESEND_API_KEY;
+    if (previous.key !== undefined) process.env.BREVO_API_KEY = previous.key;
+    else delete process.env.BREVO_API_KEY;
+    if (previous.from !== undefined) process.env.MAIL_FROM = previous.from;
+    else delete process.env.MAIL_FROM;
   }
 });

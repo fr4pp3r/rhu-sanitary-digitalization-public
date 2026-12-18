@@ -1,10 +1,12 @@
 /**
  * notify.js
  * Applicant email notification helpers for POST /api/notify.
+ * Sends through the Brevo transactional API, which verifies a single sender
+ * address (no owned domain required).
  */
 
-const RESEND_ENDPOINT = 'https://api.resend.com/emails';
-const DEFAULT_FROM = 'RHU Sanitary Permit Portal <onboarding@resend.dev>';
+const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+const DEFAULT_SENDER_NAME = 'RHU Sanitary Permit Portal';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -56,7 +58,7 @@ function validateNotifyInput(body) {
  * email address on file.
  * @param {{ email?: string|null, reference_number?: string|null }} application
  * @param {{ type: string, title: string, lines: string[] }} event
- * @returns {{ from: string, to: string, subject: string, html: string } | null}
+ * @returns {{ to: string, subject: string, html: string } | null}
  */
 function buildNotificationEmail(application, event) {
   const to = typeof application?.email === 'string' ? application.email.trim() : '';
@@ -68,7 +70,6 @@ function buildNotificationEmail(application, event) {
     : '<p>Your application has a new update.</p>';
 
   return {
-    from: process.env.MAIL_FROM || DEFAULT_FROM,
     to,
     subject: `${event.title} — application ${reference}`.trim(),
     html: [
@@ -80,27 +81,43 @@ function buildNotificationEmail(application, event) {
 }
 
 /**
- * Send via the Resend HTTP API. Without RESEND_API_KEY the message is only
- * logged (demo mode), mirroring OTP handling in api/applications.js.
- * @param {{ from: string, to: string, subject: string, html: string }} message
+ * Send via the Brevo HTTP API. The sender must be a verified sender address
+ * in the Brevo account (MAIL_FROM). Without BREVO_API_KEY the message is only
+ * logged (demo mode).
+ * @param {{ to: string, subject: string, html: string }} message
  * @returns {Promise<{ sent: boolean, reason?: string, id?: string }>}
  */
 async function sendEmail(message) {
-  const apiKey = process.env.RESEND_API_KEY;
+  const apiKey = process.env.BREVO_API_KEY;
   if (!apiKey) {
-    console.log(`[DEMO] Email not sent (no RESEND_API_KEY). To: ${message.to} — ${message.subject}`);
+    console.log(`[DEMO] Email not sent (no BREVO_API_KEY). To: ${message.to} — ${message.subject}`);
     return { sent: false, reason: 'demo_mode' };
+  }
+
+  const senderEmail = process.env.MAIL_FROM;
+  if (!senderEmail) {
+    console.error('MAIL_FROM is not set — Brevo needs a verified sender email address.');
+    return { sent: false, reason: 'provider_error' };
   }
 
   let response;
   try {
-    response = await fetch(RESEND_ENDPOINT, {
+    response = await fetch(BREVO_ENDPOINT, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        'api-key': apiKey,
         'Content-Type': 'application/json',
+        Accept: 'application/json',
       },
-      body: JSON.stringify(message),
+      body: JSON.stringify({
+        sender: {
+          email: senderEmail,
+          name: process.env.MAIL_FROM_NAME || DEFAULT_SENDER_NAME,
+        },
+        to: [{ email: message.to }],
+        subject: message.subject,
+        htmlContent: message.html,
+      }),
     });
   } catch (error) {
     console.error('Email provider request failed:', error);
@@ -114,7 +131,7 @@ async function sendEmail(message) {
   }
 
   const payload = await response.json().catch(() => ({}));
-  return { sent: true, id: payload.id };
+  return { sent: true, id: payload.messageId };
 }
 
 module.exports = {
