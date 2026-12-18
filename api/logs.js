@@ -1,7 +1,7 @@
 const { getServerClient } = require('./_lib/supabase');
 const { sendJson, methodNotAllowed, readString } = require('./_lib/http');
 
-const ACTION_PATTERN = /^[a-zA-Z0-9_.:-]{1,80}$/;
+const ACTION_PATTERN = /^[a-zA-Z0-9_.: -]{1,80}$/;
 
 function sanitizeDetails(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};

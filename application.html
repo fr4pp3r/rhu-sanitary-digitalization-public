@@ -760,7 +760,6 @@ document.getElementById('btn-back-3').addEventListener('click', () => goToStep(3
 
 // ── Email Verification (Step 5) ─────────────────────────────────────────────────
 let otpResendCooldown = 0;
-let currentAccessToken = null;  // Stashed by the submit handler for the verify step
 
 function startResendCooldown() {
   otpResendCooldown = 60;
@@ -814,7 +813,6 @@ document.getElementById('btn-verify-email').addEventListener('click', async () =
       // Update success panel
       document.getElementById('panel-verify').classList.add('hidden');
       document.getElementById('ref-display').textContent = currentReferenceNumber;
-      document.getElementById('access-token-display').textContent = currentAccessToken || 'Not available in offline demo mode.';
       document.getElementById('panel-success').classList.remove('hidden');
       document.getElementById('steps').classList.add('hidden');
     } else {
@@ -888,7 +886,6 @@ document.getElementById('btn-submit').addEventListener('click', async () => {
     if (appErr) throw new Error(appErr.message || 'Submission failed.');
 
     currentReferenceNumber = appRecord.reference_number;
-    currentAccessToken = appRecord.access_token || null;
 
     // Check if email was provided and needs verification
     if (appRecord.requires_email_verification && appRecord.email_provided) {
