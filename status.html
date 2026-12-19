@@ -61,9 +61,8 @@
         </button>
       </div>
       <div class="form-group" style="margin-top:1rem;">
-        <label for="access-token-input">Contact Number or Email <span style="color:var(--gray-500);font-weight:400;">(required for protected applications)</span></label>
-        <input type="text" id="access-token-input" class="form-control" placeholder="Enter contact number or email used during application" autocomplete="username" />
-        <small class="form-hint">The token is stored only in this browser. Never share it publicly.</small>
+        <label for="access-token-input">Contact Number or Email <span style="color:var(--gray-500);font-weight:400;">(required)</span></label>
+        <input type="text" id="access-token-input" class="form-control" placeholder="Enter contact number or email used during application" autocomplete="username" required aria-required="true" />
       </div>
     </form>
 
@@ -102,16 +101,25 @@ let receiptFile = null;
   const preRef = getQueryParam('ref');
   if (preRef) {
     input.value = preRef;
-    doSearch(preRef, accessTokenInput?.value || '');
+    // Only auto-search if contact is already provided (e.g., from stored contacts)
+    const storedContact = accessTokenInput?.value?.trim() || '';
+    if (storedContact) {
+      doSearch(preRef, storedContact);
+    }
   }
 })();
 
 form.addEventListener('submit', e => {
   e.preventDefault();
-  const val = input.value.trim();
-  if (!val) { errDiv.classList.remove('hidden'); return; }
+  const refVal = input.value.trim();
+  const contactVal = accessTokenInput?.value?.trim() || '';
+  if (!refVal) { errDiv.classList.remove('hidden'); return; }
+  if (!contactVal) {
+    showToast('Please enter your contact number or email.', 'warning');
+    return;
+  }
   errDiv.classList.add('hidden');
-  doSearch(val, accessTokenInput?.value || '');
+  doSearch(refVal, contactVal);
 });
 
 async function doSearch(ref, contactOrEmail = '') {

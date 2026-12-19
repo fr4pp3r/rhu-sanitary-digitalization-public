@@ -15,7 +15,7 @@ function resolveApplicationAccess(application, options = {}) {
   if (staffUser?.active === true) return 'staff';
 
   const providedContact = options.applicantContact;
-  if (!providedContact) return 'legacy';
+  if (!providedContact) return null;
 
   const storedContact = application?.contact_info || '';
   const storedEmail = application?.email || '';

@@ -74,8 +74,8 @@ test('application access resolves staff, applicant via contact/email, and legacy
     applicantContact: 'wrong-contact',
   });
 
-  // When - no contact provided (legacy)
-  const legacy = resolveApplicationAccess(
+  // When - no contact provided (now requires contact)
+  const noContact = resolveApplicationAccess(
     { id: APPLICATION_ID, contact_info: '', email: '' },
     { staffUser: null, applicantContact: '' },
   );
@@ -85,7 +85,7 @@ test('application access resolves staff, applicant via contact/email, and legacy
   assert.equal(applicantContact, 'applicant');
   assert.equal(applicantEmail, 'applicant');
   assert.equal(wrongContact, null);
-  assert.equal(legacy, 'legacy');
+  assert.equal(noContact, null);
 });
 
 test('status projection returns only authorized application data and signed files', () => {

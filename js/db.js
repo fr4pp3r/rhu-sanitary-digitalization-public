@@ -675,21 +675,23 @@ async function fetchByReferenceNumber(referenceNumber, applicantContact = '') {
     };
   }
 
-  // Demo path: verify contact/email matches
+  // Demo path: require contact/email verification
   const rows = _loadStore();
   const row = rows.find(r => normalizeReferenceNumber(r.reference_number) === reference);
   if (!row) return { data: null, error: { message: 'Application not found.' } };
-  
-  // Verify contact/email if provided
-  if (applicantContact) {
-    const normalizedProvided = String(applicantContact).trim().toLowerCase();
-    const storedContact = String(row.contact_info || '').trim().toLowerCase();
-    const storedEmail = String(row.email || '').trim().toLowerCase();
-    if (normalizedProvided !== storedContact && normalizedProvided !== storedEmail) {
-      return { data: null, error: { message: 'Application not found.' } };
-    }
+
+  // Contact/email is now required
+  if (!applicantContact) {
+    return { data: null, error: { message: 'Contact number or email is required to view this application.' } };
   }
-  
+
+  const normalizedProvided = String(applicantContact).trim().toLowerCase();
+  const storedContact = String(row.contact_info || '').trim().toLowerCase();
+  const storedEmail = String(row.email || '').trim().toLowerCase();
+  if (normalizedProvided !== storedContact && normalizedProvided !== storedEmail) {
+    return { data: null, error: { message: 'Application not found.' } };
+  }
+
   return { data: normalizeApplicationRecord(row), error: null };
 }
 
