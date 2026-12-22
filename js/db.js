@@ -786,7 +786,7 @@ async function fetchApplicationById(id) {
   if (sb) {
     const { data, error } = await sb
       .from('applications')
-      .select('id, reference_number, applicant_name, contact_info, application_type, fee_amount, fee_category, status, created_at, updated_at, application_details(*), uploaded_files(*), feedback(*), seminars(*), inspections(*)')
+      .select('id, reference_number, applicant_name, contact_info, application_type, fee_amount, fee_category, status, permit_duration, permit_expires_at, permit_format, created_at, updated_at, application_details(*), uploaded_files(*), feedback(*), seminars(*), inspections(*)')
       .eq('id', id)
       .single();
     return { data: normalizeApplicationRecord(data), error };
@@ -1609,26 +1609,47 @@ async function createStaffAccount({ email, password, role = 'admin' } = {}) {
  * Update the status of an application (admin use).
  * @param {string} id
  * @param {'pending'|'for_payment'|'seminar_scheduled'|'approved'|'rejected'|'needs_revision'} status
+ * @param {{ permit_duration?: 'permanent'|'temporary'|null, permit_expires_at?: string|null, permit_format?: 'physical'|'e_permit'|null }} [extra]
+ *   Extra columns to write alongside the status (permit decision fields).
  */
-async function updateApplicationStatus(id, status) {
+function approvalEventLines(extra) {
+  const lines = [];
+  if (extra.permit_duration === 'temporary' && extra.permit_expires_at) {
+    const m = String(extra.permit_expires_at).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const until = m
+      ? new Date(+m[1], m[2] - 1, +m[3]).toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' })
+      : String(extra.permit_expires_at);
+    lines.push(`Your application has been approved with a temporary permit valid until ${until}.`);
+  } else {
+    lines.push(`Your application has been approved with a ${extra.permit_duration} permit.`);
+  }
+  if (extra.permit_format === 'e_permit') lines.push('Your e-permit (e-certificate) will be available online.');
+  else if (extra.permit_format === 'physical') lines.push('Your physical permit will be ready for pickup at the office.');
+  return lines;
+}
+
+async function updateApplicationStatus(id, status, extra = {}) {
+  const lines = status === 'approved' && extra.permit_duration
+    ? approvalEventLines(extra)
+    : [`Your application status is now: ${String(status).replace(/_/g, ' ')}.`];
   const statusEvent = {
     type: 'status',
     title: 'Application status update',
-    lines: [`Your application status is now: ${String(status).replace(/_/g, ' ')}.`],
+    lines,
   };
   const sb = getSupabaseClient();
 
   if (sb) {
     const { data, error } = await sb
       .from('applications')
-      .update({ status })
+      .update({ status, ...extra })
       .eq('id', id)
       .select()
       .single();
     if (!error) {
       const { data: appRec } = await fetchApplicationById(id);
       const refNum = appRec?.reference_number || null;
-      await logAdminAction(`Updated application status to ${status}`, { reference_number: refNum, newStatus: status });
+      await logAdminAction(`Updated application status to ${status}`, { reference_number: refNum, newStatus: status, ...extra });
       notifyApplicant(statusEvent, { referenceNumber: refNum || '', applicationId: id });
     }
     return { data, error };
@@ -1638,6 +1659,7 @@ async function updateApplicationStatus(id, status) {
   const idx  = rows.findIndex(r => r.id === id);
   if (idx === -1) return { data: null, error: { message: 'Not found.' } };
   rows[idx].status = status;
+  Object.assign(rows[idx], extra);
   _saveStore(rows);
   notifyApplicant(statusEvent, { applicationId: id });
   return { data: rows[idx], error: null };

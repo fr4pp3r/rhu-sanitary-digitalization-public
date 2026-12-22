@@ -135,13 +135,12 @@
                 <div class="form-group">
                   <label for="status-select">Application Status</label>
                   <select id="status-select" class="form-control">
+                    <option value="" disabled hidden>— Final decision recorded below —</option>
                     <option value="pending">⏳ Pending</option>
                     <option value="for_payment">💳 For Payment</option>
                     <option value="seminar_scheduled">📅 Seminar Scheduled</option>
                     <option value="inspection_scheduled">🔎 Inspection Scheduled</option>
                     <option value="inspection_completed">✅ Inspection Completed</option>
-                    <option value="approved">✅ Approved</option>
-                    <option value="rejected">❌ Rejected</option>
                     <option value="needs_revision">📝 Needs Revision</option>
                   </select>
                 </div>
@@ -177,6 +176,33 @@
                   <textarea id="seminar-notes" class="form-control" rows="3" placeholder="Optional instructions for the applicant"></textarea>
                 </div>
                 <button class="btn btn-primary btn-block" id="btn-schedule-seminar" style="margin-top:1rem;">Schedule Seminar</button>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:1.25rem;">
+              <div class="card-header">⚖️ Final Decision</div>
+              <div class="card-body">
+                <p id="decision-current" style="font-size:.88rem;color:var(--gray-600);margin-bottom:.75rem;"></p>
+                <div class="form-group">
+                  <label for="permit-duration">Permit Duration</label>
+                  <select id="permit-duration" class="form-control">
+                    <option value="permanent">Permanent Permit</option>
+                    <option value="temporary">Temporary Permit (with expiration)</option>
+                  </select>
+                </div>
+                <div class="form-group" id="permit-expiry-group" style="display:none;">
+                  <label for="permit-expires-at">Valid Until</label>
+                  <input id="permit-expires-at" type="date" class="form-control" />
+                </div>
+                <div class="form-group" style="margin-bottom:.85rem;">
+                  <label for="permit-format">Permit Format</label>
+                  <select id="permit-format" class="form-control">
+                    <option value="physical">Physical copy — for pickup</option>
+                    <option value="e_permit">E-permit — certificate available online</option>
+                  </select>
+                </div>
+                <button class="btn btn-success btn-block" id="btn-approve">✅ Approve</button>
+                <button class="btn btn-danger btn-block" id="btn-reject" style="margin-top:.5rem;">❌ Reject</button>
               </div>
             </div>
 
@@ -267,7 +293,10 @@ function renderApplication(app) {
 
   // Status badge
   document.getElementById('status-badge-wrap').innerHTML = statusBadge(app.status, 'lg');
-  document.getElementById('status-select').value          = app.status;
+  const statusSelect = document.getElementById('status-select');
+  // approved/rejected live in the Final Decision card now, not in this dropdown
+  if (statusSelect.querySelector(`option[value="${app.status}"]`)) statusSelect.value = app.status;
+  renderFinalDecision(app);
 
   const seminarCard = document.getElementById('seminar-card');
   if (seminarCard) {
@@ -399,46 +428,138 @@ function statusBadge(status, size) {
   return `<span class="badge ${cls}" style="${style}">${label}</span>`;
 }
 
+// ── Final Decision (approve/reject with permit choice) ────────────────────────
+const permitDurationSelect = document.getElementById('permit-duration');
+permitDurationSelect.addEventListener('change', () => {
+  document.getElementById('permit-expiry-group').style.display =
+    permitDurationSelect.value === 'temporary' ? 'block' : 'none';
+});
+
+function formatDateOnly(dt) {
+  // date-only strings parse as UTC midnight; build local-midnight to avoid off-by-one-day in western timezones
+  const m = String(dt).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const d = m ? new Date(+m[1], m[2] - 1, +m[3]) : new Date(dt);
+  return isNaN(d) ? String(dt) : d.toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
+function renderFinalDecision(app) {
+  const durationSelect = document.getElementById('permit-duration');
+  const formatSelect   = document.getElementById('permit-format');
+  const expiryInput    = document.getElementById('permit-expires-at');
+
+  if (app.permit_duration) durationSelect.value = app.permit_duration;
+  if (app.permit_expires_at) expiryInput.value = String(app.permit_expires_at).slice(0, 10);
+  if (app.permit_format) formatSelect.value = app.permit_format;
+  document.getElementById('permit-expiry-group').style.display =
+    durationSelect.value === 'temporary' ? 'block' : 'none';
+
+  const line = document.getElementById('decision-current');
+  if (app.status === 'approved') {
+    const duration = app.permit_duration === 'temporary'
+      ? `Temporary Permit${app.permit_expires_at ? `, expires ${formatDateOnly(app.permit_expires_at)}` : ''}`
+      : 'Permanent Permit';
+    const format = app.permit_format === 'e_permit' ? 'e-permit (online)'
+      : app.permit_format === 'physical' ? 'physical copy (pickup)' : '';
+    line.textContent = `Current decision: ✅ Approved — ${duration}${format ? ` · ${format}` : ''}`;
+  } else if (app.status === 'rejected') {
+    line.textContent = 'Current decision: ❌ Rejected';
+  } else {
+    line.textContent = 'No final decision yet.';
+  }
+}
+
+// Applies a status change (+ permit fields) and the optional applicant message.
+async function applyStatusUpdate(status, extra = {}) {
+  const { error: statusError } = await updateApplicationStatus(currentApp.id, status, extra);
+  if (statusError) { showToast('Failed to update status.', 'danger'); return false; }
+
+  currentApp.status = status;
+  Object.assign(currentApp, extra);
+  document.getElementById('status-badge-wrap').innerHTML = statusBadge(status, 'lg');
+  document.getElementById('status-select').value =
+    (status === 'approved' || status === 'rejected') ? '' : status;
+  renderFinalDecision(currentApp);
+
+  const msg = document.getElementById('feedback-input').value.trim();
+  if (msg) {
+    const { data, error: fbError } = await addFeedback(currentApp.id, msg);
+    if (fbError) {
+      showToast('Status updated but failed to send feedback.', 'warning');
+    } else {
+      currentApp.feedback = currentApp.feedback || [];
+      currentApp.feedback.push(data);
+      renderFeedback(currentApp.feedback);
+      document.getElementById('feedback-input').value = '';
+    }
+  }
+  showToast('Update successful.', 'success');
+  return true;
+}
+
+async function runWithButton(btn, busyLabel, idleLabel, action) {
+  btn.disabled = true;
+  btn.textContent = busyLabel;
+  try { await action(); } finally { btn.disabled = false; btn.textContent = idleLabel; }
+}
+
+function withApplicantMessage(body) {
+  const msg = document.getElementById('feedback-input').value.trim();
+  if (!msg) return body;
+  return `${body}<br><br>And send the following message to the applicant:<br><div style="background:var(--gray-100);padding:.5rem;border-radius:6px;margin-top:.5rem;">${escapeHtml(msg)}</div>`;
+}
+
 // ── Update status + feedback (merged) ─────────────────────────────────────────
 document.getElementById('btn-update').addEventListener('click', () => {
   const newStatus = document.getElementById('status-select').value;
-  const msg = document.getElementById('feedback-input').value.trim();
-
-  let body = `Change application status to <strong>${newStatus.replace(/_/g,' ')}</strong>?`;
-  if (msg) {
-    body += `<br><br>And send the following message to the applicant:<br><div style="background:var(--gray-100);padding:.5rem;border-radius:6px;margin-top:.5rem;">${escapeHtml(msg)}</div>`;
+  if (!newStatus) {
+    showToast('No status selected — this application already has a final decision below.', 'warning');
+    return;
   }
 
-  openModal('Confirm Update', body, async () => {
-    const btn = document.getElementById('btn-update');
-    btn.disabled = true;
-    btn.textContent = '⏳ Updating…';
+  openModal('Confirm Update', withApplicantMessage(`Change application status to <strong>${newStatus.replace(/_/g,' ')}</strong>?`), () => runWithButton(
+    document.getElementById('btn-update'), '⏳ Updating…', 'Update',
+    () => applyStatusUpdate(newStatus)
+  ));
+});
 
-    try {
-      const { error: statusError } = await updateApplicationStatus(currentApp.id, newStatus);
-      if (statusError) { showToast('Failed to update status.', 'danger'); return; }
+// ── Approve ───────────────────────────────────────────────────────────────────
+document.getElementById('btn-approve').addEventListener('click', () => {
+  if (!currentApp) return;
 
-      currentApp.status = newStatus;
-      document.getElementById('status-badge-wrap').innerHTML = statusBadge(newStatus, 'lg');
+  const duration  = document.getElementById('permit-duration').value;
+  const expiresAt = document.getElementById('permit-expires-at').value;
+  const format    = document.getElementById('permit-format').value;
 
-      if (msg) {
-        const { data, error: fbError } = await addFeedback(currentApp.id, msg);
-        if (fbError) {
-          showToast('Status updated but failed to send feedback.', 'warning');
-        } else {
-          currentApp.feedback = currentApp.feedback || [];
-          currentApp.feedback.push(data);
-          renderFeedback(currentApp.feedback);
-          document.getElementById('feedback-input').value = '';
-        }
-      }
+  if (duration === 'temporary' && !expiresAt) {
+    showToast('Temporary permits need an expiration date.', 'warning');
+    return;
+  }
 
-      showToast('Update successful.', 'success');
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Update';
-    }
-  });
+  const extra = {
+    permit_duration: duration,
+    permit_expires_at: duration === 'temporary' ? expiresAt : null,
+    permit_format: format,
+  };
+  const permitLabel = duration === 'temporary'
+    ? `Temporary Permit (valid until ${formatDateOnly(expiresAt)})`
+    : 'Permanent Permit';
+  const formatLabel = format === 'e_permit' ? 'e-permit, certificate available online' : 'physical copy, for pickup';
+
+  openModal('Approve Application', withApplicantMessage(`Approve this application and issue a <strong>${escapeHtml(permitLabel)}</strong> as a <strong>${escapeHtml(formatLabel)}</strong>?`), () => runWithButton(
+    document.getElementById('btn-approve'), '⏳ Approving…', '✅ Approve',
+    () => applyStatusUpdate('approved', extra)
+  ));
+});
+
+// ── Reject ────────────────────────────────────────────────────────────────────
+document.getElementById('btn-reject').addEventListener('click', () => {
+  if (!currentApp) return;
+
+  const ref = escapeHtml(currentApp.reference_number || currentApp.id);
+  openModal('Reject Application', withApplicantMessage(`Reject application <strong>${ref}</strong>? The applicant will be notified.`), () => runWithButton(
+    document.getElementById('btn-reject'), '⏳ Rejecting…', '❌ Reject',
+    () => applyStatusUpdate('rejected', { permit_duration: null, permit_expires_at: null, permit_format: null })
+  ));
 });
 
 // ── Schedule seminar ───────────────────────────────────────────────────────

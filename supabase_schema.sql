@@ -28,6 +28,9 @@ alter table public.applications add column if not exists otp_hash text
   check (otp_hash is null or otp_hash ~ '^[0-9a-f]{64}$');
 alter table public.applications add column if not exists otp_expires_at timestamptz;
 alter table public.applications add column if not exists email_verified boolean not null default false;
+alter table public.applications add column if not exists permit_duration text;
+alter table public.applications add column if not exists permit_expires_at date;
+alter table public.applications add column if not exists permit_format text;
 
 -- Existing databases may still have an older status CHECK constraint that
 -- does not include seminar_scheduled. Recreate it with the latest values.
