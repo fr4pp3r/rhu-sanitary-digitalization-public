@@ -170,6 +170,18 @@ create table if not exists public.report_complaints (
 create index if not exists idx_report_complaints_created_at
   on public.report_complaints (created_at desc);
 
+-- ── Table: announcements ─────────────────────────────────────
+-- Public landing-page announcements. Staff manage them; everyone can read.
+create table if not exists public.announcements (
+  id         uuid        primary key default gen_random_uuid(),
+  title      text        not null,
+  body       text        not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_announcements_created_at
+  on public.announcements (created_at desc);
+
 -- ── Table: seminars ──────────────────────────────────────────
 create table if not exists public.seminars (
   id             uuid        primary key default gen_random_uuid(),
@@ -293,6 +305,7 @@ alter table public.report_complaints     enable row level security;
 alter table public.seminars              enable row level security;
 alter table public.seminar_attendees     enable row level security;
 alter table public.service_types         enable row level security;
+alter table public.announcements          enable row level security;
 alter table public.logs                   enable row level security;
 alter table public.staff_members          enable row level security;
 alter table public.upload_sessions        enable row level security;
@@ -308,6 +321,7 @@ revoke all on table
   public.seminars,
   public.seminar_attendees,
   public.service_types,
+  public.announcements,
   public.logs,
   public.staff_members,
   public.upload_sessions,
@@ -316,6 +330,7 @@ revoke all on table
 from anon, authenticated;
 
 grant select on public.service_types to anon;
+grant select on public.announcements to anon;
 grant insert on public.report_complaints to anon;
 
 grant select, insert, update, delete on
@@ -327,6 +342,7 @@ grant select, insert, update, delete on
   public.seminars,
   public.seminar_attendees,
   public.service_types,
+  public.announcements,
   public.logs,
   public.inspections
 to authenticated;
@@ -356,6 +372,7 @@ drop policy if exists "admin_all_logs" on public.logs;
 -- Current policy names: dropped so the script is re-runnable on a live database.
 drop policy if exists "anon_insert_report_complaints" on public.report_complaints;
 drop policy if exists "anon_select_service_types" on public.service_types;
+drop policy if exists "anon_select_announcements" on public.announcements;
 drop policy if exists "staff_all_applications" on public.applications;
 drop policy if exists "staff_all_application_details" on public.application_details;
 drop policy if exists "staff_all_uploaded_files" on public.uploaded_files;
@@ -365,6 +382,7 @@ drop policy if exists "staff_all_seminars" on public.seminars;
 drop policy if exists "staff_all_seminar_attendees" on public.seminar_attendees;
 drop policy if exists "staff_all_inspections" on public.inspections;
 drop policy if exists "staff_all_service_types" on public.service_types;
+drop policy if exists "staff_all_announcements" on public.announcements;
 drop policy if exists "staff_all_logs" on public.logs;
 drop policy if exists "staff_members_select" on public.staff_members;
 
@@ -375,6 +393,11 @@ create policy "anon_insert_report_complaints"
 
 create policy "anon_select_service_types"
   on public.service_types for select
+  to anon
+  using (true);
+
+create policy "anon_select_announcements"
+  on public.announcements for select
   to anon
   using (true);
 
@@ -428,6 +451,12 @@ create policy "staff_all_inspections"
 
 create policy "staff_all_service_types"
   on public.service_types for all
+  to authenticated
+  using (public.is_staff())
+  with check (public.is_staff());
+
+create policy "staff_all_announcements"
+  on public.announcements for all
   to authenticated
   using (public.is_staff())
   with check (public.is_staff());

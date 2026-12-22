@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Announcements – NARRA MUNICIPAL HEALTH OFFICE Admin</title>
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+<body>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<div class="admin-layout">
+
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <img src="../assets/logo/Narra-MHO.png" alt="NARRA MHO" class="sidebar-logo" />
+      <div>
+        <div style="font-size:.9rem;">NARRA MHO Admin</div>
+        <div style="font-size:.72rem;opacity:.7;">Services Portal</div>
+      </div>
+    </div>
+    <nav class="sidebar-nav" aria-label="Admin navigation">
+      <a href="dashboard.html">
+        <span class="nav-icon">📊</span>
+        <span class="nav-label">Dashboard</span>
+      </a>
+      <a href="applications.html">
+        <span class="nav-icon">📋</span>
+        <span class="nav-label">Applications</span>
+      </a>
+      <a href="reports.html">
+        <span class="nav-icon">📣</span>
+        <span class="nav-label">Reports and complaints</span>
+      </a>
+      <a href="announcements.html" class="active">
+        <span class="nav-icon">📢</span>
+        <span class="nav-label">Announcements</span>
+      </a>
+      <a href="seminars.html">
+        <span class="nav-icon">🎓</span>
+        <span class="nav-label">Seminars</span>
+      </a>
+      <a href="inspections.html">
+        <span class="nav-icon">🔎</span>
+        <span class="nav-label">Inspections</span>
+      </a>
+      <a href="services.html">
+        <span class="nav-icon">🛠️</span>
+        <span class="nav-label">Services</span>
+      </a>
+      <a href="logs.html">
+        <span class="nav-icon">📜</span>
+        <span class="nav-label">Logs</span>
+      </a>
+      <a href="staff.html">
+        <span class="nav-icon">👥</span>
+        <span class="nav-label">Staff</span>
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <button class="btn btn-outline btn-sm btn-block" id="btn-logout"
+              style="color:#fff;border-color:rgba(255,255,255,.5);">
+        Sign Out
+      </button>
+    </div>
+  </aside>
+
+  <!-- ── Main ── -->
+  <div class="admin-main">
+    <div class="admin-topbar">
+      <button id="sidebar-toggle" class="btn btn-outline btn-sm" aria-label="Toggle sidebar menu" aria-expanded="false">☰</button>
+      <h1>Announcements</h1>
+      <span id="admin-email" style="font-size:.88rem; color:var(--gray-600);"></span>
+    </div>
+
+    <div class="admin-content">
+
+      <div class="card">
+        <div class="card-header">Create Announcement</div>
+        <div class="card-body">
+          <form id="announcement-form" novalidate>
+            <div class="form-group">
+              <label for="announcement-title">Title <span class="required" aria-label="required">*</span></label>
+              <input type="text" id="announcement-title" name="title" class="form-control" maxlength="150" placeholder="e.g. Office closed on December 25" required aria-required="true" />
+            </div>
+            <div class="form-group">
+              <label for="announcement-body">Message <span class="required" aria-label="required">*</span></label>
+              <textarea id="announcement-body" name="body" class="form-control" rows="5" placeholder="Write the announcement shown on the public landing page." required aria-required="true"></textarea>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button type="submit" class="btn btn-primary">Publish Announcement</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:1.5rem;">
+        <div class="card-header">Published Announcements</div>
+        <div class="card-body" id="announcement-list" style="padding:0;">
+          <div style="padding:2rem;text-align:center;color:var(--gray-500);">Loading…</div>
+        </div>
+      </div>
+
+    </div><!-- /.admin-content -->
+  </div><!-- /.admin-main -->
+
+</div><!-- /.admin-layout -->
+
+<div id="toast-container" class="toast-container"></div>
+
+<script type="module">
+import { getSupabaseClient } from '../js/supabase.js';
+import { requireStaffSession, showStaffEmail } from '../js/auth.js';
+import { createAnnouncement, fetchAnnouncements, deleteAnnouncement } from '../js/db.js';
+import { escapeHtml, formatDateTime, showToast } from '../js/utils.js';
+
+(async () => {
+  const auth = await requireStaffSession();
+  if (!auth) return;
+  showStaffEmail(auth.email);
+  await loadAnnouncements();
+})();
+
+async function loadAnnouncements() {
+  const list = document.getElementById('announcement-list');
+  const { data, error } = await fetchAnnouncements();
+
+  if (error) {
+    list.innerHTML = '<div class="alert alert-warning" style="margin:1.5rem;">Could not load announcements. Please try again.</div>';
+    return;
+  }
+
+  if (!data.length) {
+    list.innerHTML = '<div style="padding:2rem;text-align:center;color:var(--gray-500);">No announcements yet. Create one above.</div>';
+    return;
+  }
+
+  list.innerHTML = data.map(a => `
+    <div style="padding:1rem 1.5rem; border-bottom:1px solid var(--gray-200); display:flex; justify-content:space-between; gap:1rem; align-items:flex-start; flex-wrap:wrap;">
+      <div style="flex:1; min-width:220px;">
+        <strong>${escapeHtml(a.title)}</strong>
+        <div style="font-size:.78rem; color:var(--gray-500); margin-top:.15rem;">${formatDateTime(a.created_at)}</div>
+        <p style="margin:.4rem 0 0; font-size:.9rem; color:var(--gray-700); white-space:pre-line;">${escapeHtml(a.body)}</p>
+      </div>
+      <button type="button" class="btn btn-danger btn-sm" data-delete-id="${escapeHtml(a.id)}">Delete</button>
+    </div>
+  `).join('');
+}
+
+document.getElementById('announcement-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { data, error } = await createAnnouncement({
+    title: document.getElementById('announcement-title').value,
+    body: document.getElementById('announcement-body').value,
+  });
+
+  if (error) {
+    showToast(error.message || 'Could not publish the announcement.', 'danger');
+    return;
+  }
+
+  form.reset();
+  showToast('Announcement published.', 'success');
+  await loadAnnouncements();
+});
+
+document.getElementById('announcement-list')?.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-delete-id]');
+  if (!button) return;
+  if (!confirm('Delete this announcement? It will no longer appear on the landing page.')) return;
+
+  const { error } = await deleteAnnouncement(button.getAttribute('data-delete-id'));
+  if (error) {
+    showToast(error.message || 'Could not delete the announcement.', 'danger');
+    return;
+  }
+  showToast('Announcement deleted.', 'success');
+  await loadAnnouncements();
+});
+
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  const sb = getSupabaseClient();
+  if (sb) await sb.auth.signOut();
+  window.location.href = 'login.html';
+});
+</script>
+<script type="module" src="../js/site.js"></script>
+</body>
+</html>

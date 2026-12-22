@@ -17,6 +17,7 @@ const STORE_KEY = 'rhu_applications';
 const REPORT_COMPLAINTS_KEY = 'rhu_report_complaints';
 const SEMINARS_KEY = 'rhu_seminars';
 const SEMINAR_ATTENDEES_KEY = 'rhu_seminar_attendees';
+const ANNOUNCEMENTS_KEY = 'rhu_announcements';
 const INSPECTIONS_KEY = 'rhu_inspections';
 const STAFF_KEY = 'rhu_staff_members';
 const API_BASE = '/api';
@@ -41,6 +42,8 @@ function _loadSeminars() { return loadLocal(SEMINARS_KEY, []); }
 function _saveSeminars(rows) { saveLocal(SEMINARS_KEY, rows); }
 function _loadSeminarAttendees() { return loadLocal(SEMINAR_ATTENDEES_KEY, []); }
 function _saveSeminarAttendees(rows) { saveLocal(SEMINAR_ATTENDEES_KEY, rows); }
+function _loadAnnouncements() { return loadLocal(ANNOUNCEMENTS_KEY, []); }
+function _saveAnnouncements(rows) { saveLocal(ANNOUNCEMENTS_KEY, rows); }
 function _loadInspections() { return loadLocal(INSPECTIONS_KEY, []); }
 function _saveInspections(rows) { saveLocal(INSPECTIONS_KEY, rows); }
 function _loadStaff() { return loadLocal(STAFF_KEY, []); }
@@ -324,6 +327,84 @@ async function fetchReportComplaints({ search = '', type = 'all', page = 1, perP
   rows = [...rows].reverse();
   const start = (page - 1) * perPage;
   return { data: rows.slice(start, start + perPage), error: null };
+}
+
+// ─── Announcements ───────────────────────────────────────────────────────────
+
+/**
+ * List public announcements, newest first.
+ * @param {{ limit?: number }} options - omit limit to return all (admin list).
+ */
+async function fetchAnnouncements({ limit } = {}) {
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    let query = sb.from('announcements').select('*').order('created_at', { ascending: false });
+    if (limit) query = query.limit(limit);
+    const { data, error } = await query;
+    return { data: data || [], error };
+  }
+
+  let rows = [..._loadAnnouncements()].reverse(); // newest first
+  if (limit) rows = rows.slice(0, limit);
+  return { data: rows, error: null };
+}
+
+/**
+ * Create a public announcement (admin use).
+ * @param {{ title: string, body: string }} payload
+ */
+async function createAnnouncement({ title, body } = {}) {
+  const normalized = {
+    title: String(title || '').trim(),
+    body: String(body || '').trim(),
+  };
+  if (!normalized.title || !normalized.body) {
+    return { data: null, error: { message: 'Title and message are required.' } };
+  }
+
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb.from('announcements').insert(normalized).select().single();
+    if (error) return { data: null, error };
+    await logAdminAction('Created announcement', { title: normalized.title });
+    return { data, error: null };
+  }
+
+  const row = {
+    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    ...normalized,
+    created_at: new Date().toISOString(),
+  };
+  const rows = _loadAnnouncements();
+  rows.push(row);
+  _saveAnnouncements(rows);
+  await logAdminAction('Created announcement', { title: normalized.title });
+  return { data: row, error: null };
+}
+
+/**
+ * Delete an announcement (admin use).
+ * @param {string} id
+ */
+async function deleteAnnouncement(id) {
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb.from('announcements').delete().eq('id', id).select().single();
+    if (error) return { data: null, error };
+    await logAdminAction('Deleted announcement', { announcementId: id });
+    return { data, error: null };
+  }
+
+  const rows = _loadAnnouncements();
+  const idx = rows.findIndex(row => row.id === id);
+  if (idx === -1) return { data: null, error: { message: 'Announcement not found.' } };
+  const [removed] = rows.splice(idx, 1);
+  _saveAnnouncements(rows);
+  await logAdminAction('Deleted announcement', { announcementId: id });
+  return { data: removed, error: null };
 }
 
 function normalizeApplicationRecord(record) {
@@ -1980,6 +2061,9 @@ export { fetchLogs, logAdminAction, logPublicAction,
   submitReportComplaint,
   fetchApplications,
   fetchReportComplaints,
+  fetchAnnouncements,
+  createAnnouncement,
+  deleteAnnouncement,
   fetchByReferenceNumber,
   fetchApplicationById,
   fetchApplicationSeminars,

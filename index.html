@@ -61,6 +61,15 @@
     <a href="citizens-charter.html" class="btn btn-outline">View Citizen's Charter</a>
   </div>
 
+  <!-- Announcements (hidden until loaded and non-empty) -->
+  <section id="announcements" class="card mb-4" hidden role="region" aria-labelledby="announcements-heading" style="background:#fff; border:1px solid var(--gray-200);">
+    <div class="card-header" style="display:flex;align-items:center;gap:.5rem;">
+      <span aria-hidden="true">📢</span>
+      <h2 id="announcements-heading" style="margin:0; font-size:1.15rem;">Announcements</h2>
+    </div>
+    <div class="card-body" id="announcements-list" style="padding:0;"></div>
+  </section>
+
   <h2 style="margin-top:1.5rem; font-size:1.15rem; color:var(--gray-700);">
     Choose Service
   </h2>
@@ -144,11 +153,28 @@
 <!-- ── Scripts ── -->
 <script type="module">
   import { getApplicationTypes, initServiceTypes } from './js/data.js';
-  import { escapeHtml, showToast } from './js/utils.js';
-  import { submitReportComplaint } from './js/db.js';
+  import { escapeHtml, showToast, formatDateTime } from './js/utils.js';
+  import { submitReportComplaint, fetchAnnouncements } from './js/db.js';
 
   const grid = document.getElementById('types-grid');
   document.getElementById('year').textContent = new Date().getFullYear();
+
+  (async () => {
+    const { data, error } = await fetchAnnouncements({ limit: 5 });
+    const section = document.getElementById('announcements');
+    const list = document.getElementById('announcements-list');
+    if (error || !data || data.length === 0) return; // stays hidden
+    list.innerHTML = data.map(a => `
+      <div style="padding:1rem 1.5rem; border-bottom:1px solid var(--gray-200);">
+        <div style="display:flex; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
+          <h3 style="margin:0; font-size:1rem;">${escapeHtml(a.title)}</h3>
+          <span style="font-size:.8rem; color:var(--gray-500);">${formatDateTime(a.created_at)}</span>
+        </div>
+        <p style="margin:.4rem 0 0; font-size:.92rem; color:var(--gray-700); white-space:pre-line;">${escapeHtml(a.body)}</p>
+      </div>
+    `).join('');
+    section.hidden = false;
+  })();
 
   (async () => {
     await initServiceTypes();
