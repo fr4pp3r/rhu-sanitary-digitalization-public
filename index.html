@@ -160,7 +160,7 @@
   document.getElementById('year').textContent = new Date().getFullYear();
 
   (async () => {
-    const { data, error } = await fetchAnnouncements({ limit: 5 });
+    const { data, error } = await fetchAnnouncements({ limit: 3 });
     const section = document.getElementById('announcements');
     const list = document.getElementById('announcements-list');
     if (error || !data || data.length === 0) return; // stays hidden
