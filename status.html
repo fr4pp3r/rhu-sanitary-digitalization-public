@@ -560,7 +560,7 @@ async function uploadReceipt() {
   }
 
   showToast('Receipt uploaded successfully. The admin can now verify it.', 'success');
-  doSearch(input.value.trim());
+  doSearch(input.value.trim(), accessTokenInput?.value?.trim() || '');
 }
 </script>
 <script type="module" src="js/site.js"></script>
