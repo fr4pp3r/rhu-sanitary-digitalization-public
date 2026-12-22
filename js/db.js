@@ -1862,7 +1862,8 @@ async function uploadFile(applicationId, file, onProgress, options = {}) {
     return { url: null, error: { message: 'Unsupported file type.' } };
   }
 
-  const apiHeaders = await buildApiHeaders(options.referenceNumber || '');
+  const applicantContact = getApplicantContact(options.referenceNumber || '');
+  const apiHeaders = await buildApiHeaders(options.referenceNumber || '', applicantContact);
   const signBody = {
     applicationId,
     fileName: storedFileName,
