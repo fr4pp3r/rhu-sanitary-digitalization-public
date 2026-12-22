@@ -439,6 +439,7 @@ function renderResult(app) {
             <p style="font-size:.8rem; color:var(--gray-500); margin-top:.3rem;">Accepted: PDF, JPG, PNG (max 10 MB)</p>
           </div>
           <div class="file-list" id="receipt-file-list">${fileRows}</div>
+          <div class="file-list" id="receipt-pending-file" style="margin-top:.5rem;"></div>
           <div style="display:flex;justify-content:flex-end;margin-top:.9rem;">
             <button class="btn btn-primary" id="btn-upload-receipt" type="button" disabled>Upload Receipt</button>
           </div>
@@ -487,9 +488,10 @@ function renderResult(app) {
   if (receiptInput && uploadBtn) {
     receiptInput.addEventListener('change', () => {
       receiptFile = receiptInput.files && receiptInput.files[0] ? receiptInput.files[0] : null;
+      renderPendingReceipt();
       uploadBtn.disabled = !receiptFile;
       if (receiptErr) receiptErr.classList.remove('visible');
-    }, { once: true });
+    });
   }
 
   if (receiptDropArea && receiptInput) {
@@ -504,13 +506,33 @@ function renderResult(app) {
       const dt = new DataTransfer();
       dt.items.add(file);
       receiptInput.files = dt.files;
+      renderPendingReceipt();
       uploadBtn.disabled = false;
       if (receiptErr) receiptErr.classList.remove('visible');
     });
   }
 
+  function renderPendingReceipt() {
+    const list = document.getElementById('receipt-pending-file');
+    if (!list) return;
+    if (!receiptFile) { list.innerHTML = ''; return; }
+    list.innerHTML = `
+      <div class="file-item">
+        <span class="file-icon">${fileIcon(receiptFile.name)}</span>
+        <span class="file-name">${escapeHtml(receiptFile.name)}</span>
+        <span class="file-size">${formatFileSize(receiptFile.size)}</span>
+        <button class="file-remove" id="btn-remove-receipt" title="Remove file" type="button">✕</button>
+      </div>`;
+    list.querySelector('#btn-remove-receipt').addEventListener('click', () => {
+      receiptFile = null;
+      receiptInput.value = '';
+      if (uploadBtn) uploadBtn.disabled = true;
+      renderPendingReceipt();
+    });
+  }
+
   if (uploadBtn) {
-    uploadBtn.addEventListener('click', uploadReceipt, { once: true });
+    uploadBtn.addEventListener('click', uploadReceipt);
   }
 }
 
