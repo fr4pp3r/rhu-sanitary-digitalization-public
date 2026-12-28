@@ -715,6 +715,77 @@ tbody tr:hover { background: var(--gray-100); }
 .admin-content { padding: 1.5rem; flex: 1; }
 #sidebar-toggle { display: none; }
 
+/* ── Admin notifications (bell + tab badges) ── */
+.notif-wrap { position: relative; flex-shrink: 0; margin-left: auto; }
+.notif-bell {
+  position: relative;
+  background: none;
+  border: none;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: .45rem .55rem;
+  border-radius: var(--radius);
+  color: var(--gray-700);
+  transition: background var(--transition);
+}
+.notif-bell:hover,
+.notif-bell:focus-visible { background: var(--gray-100); }
+.notif-count {
+  position: absolute; top: 0; right: 0;
+  min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 9px;
+  background: var(--danger); color: var(--white);
+  font-size: .66rem; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.nav-badge {
+  margin-left: auto;
+  min-width: 19px; height: 19px; padding: 0 6px;
+  border-radius: 10px;
+  background: var(--danger); color: var(--white);
+  font-size: .68rem; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.notif-panel {
+  position: absolute; right: 0; top: calc(100% + 8px);
+  width: min(340px, calc(100vw - 2rem));
+  max-height: 400px; overflow-y: auto;
+  background: var(--white);
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  z-index: 70;
+}
+.notif-head {
+  position: sticky; top: 0; background: var(--white);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: .65rem .9rem;
+  border-bottom: 1px solid var(--gray-200);
+  font-weight: 600; font-size: .88rem; color: var(--gray-800);
+}
+.notif-mark-read {
+  background: none; border: none; cursor: pointer;
+  color: var(--primary); font-size: .78rem; font-weight: 600;
+  padding: .2rem .35rem; border-radius: 6px;
+}
+.notif-mark-read:hover { background: var(--primary-light); }
+.notif-item {
+  display: flex; gap: .6rem; align-items: flex-start;
+  padding: .6rem .9rem;
+  border-bottom: 1px solid var(--gray-100);
+  color: var(--gray-700); font-size: .84rem; line-height: 1.35;
+  text-decoration: none;
+}
+.notif-item:last-child { border-bottom: none; }
+.notif-item:hover { background: var(--gray-100); }
+.notif-item.unread { background: var(--primary-light); }
+.notif-icon { flex-shrink: 0; }
+.notif-body { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.notif-body small { color: var(--gray-500); font-size: .72rem; }
+.notif-empty { padding: 1.1rem; text-align: center; color: var(--gray-500); font-size: .84rem; }
+
 /* ── Stat Cards ── */
 .stat-grid {
   display: grid;
