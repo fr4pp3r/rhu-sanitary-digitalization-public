@@ -13,6 +13,7 @@ import {
   getResultBadgeClass,
   buildInspectionNotice,
   planSyncActions,
+  planLocalPrune,
 } from '../js/inspections.js';
 
 test('status constants are the expected application states', () => {
@@ -85,4 +86,25 @@ test('planSyncActions queues upload and completion only for pending records', ()
   assert.deepEqual(planSyncActions({ local_status: 'conflict', files: [{ uploaded: false }] }), []);
   assert.deepEqual(planSyncActions({ local_status: 'draft' }), []);
   assert.deepEqual(planSyncActions(null), []);
+});
+
+test('planLocalPrune drops synced records missing from the server and flags unsent work as conflict', () => {
+  const local = [
+    { id: 'ins-gone', local_status: 'synced' },            // deleted on server → prune
+    { id: 'ins-still', local_status: 'synced' },           // still on server → keep
+    { id: 'ins-draft', local_status: 'draft', findings: 'note' },    // unsent work → conflict
+    { id: 'ins-pending', local_status: 'pending_sync' },   // unsent work → conflict
+    { id: 'ins-conflict', local_status: 'conflict' },      // already flagged → untouched
+  ];
+  const server = [{ id: 'ins-still' }];
+  assert.deepEqual(planLocalPrune(local, server), {
+    deleteIds: ['ins-gone'],
+    conflictIds: ['ins-draft', 'ins-pending'],
+  });
+});
+
+test('planLocalPrune handles null or malformed inputs safely', () => {
+  assert.deepEqual(planLocalPrune(null, [{ id: 'x' }]), { deleteIds: [], conflictIds: [] });
+  assert.deepEqual(planLocalPrune([{ id: 'x', local_status: 'synced' }], null), { deleteIds: ['x'], conflictIds: [] });
+  assert.deepEqual(planLocalPrune([{ local_status: 'synced' }], []), { deleteIds: [], conflictIds: [] });
 });

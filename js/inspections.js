@@ -119,3 +119,27 @@ export function planSyncActions(localRecord) {
     ? ['upload-files', 'complete-inspection']
     : ['complete-inspection'];
 }
+
+/**
+ * Reconcile the local IndexedDB cache against one server pull. Rows the
+ * server no longer returns were deleted (application removed, cascade) or
+ * reassigned to another inspector. Synced copies are safe to drop; records
+ * holding unsent field work survive as 'conflict' so the inspector sees the
+ * existing warning instead of silently losing findings.
+ * @param {object[]|null} localRecords
+ * @param {object[]|null} serverRecords
+ * @returns {{ deleteIds: string[], conflictIds: string[] }}
+ */
+export function planLocalPrune(localRecords, serverRecords) {
+  const serverIds = new Set((serverRecords || []).map(row => row && row.id).filter(Boolean));
+  const deleteIds = [];
+  const conflictIds = [];
+
+  for (const record of localRecords || []) {
+    if (!record || !record.id || serverIds.has(record.id)) continue;
+    if (!record.local_status || record.local_status === 'synced') deleteIds.push(record.id);
+    else if (record.local_status !== 'conflict') conflictIds.push(record.id);
+  }
+
+  return { deleteIds, conflictIds };
+}

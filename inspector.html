@@ -86,8 +86,8 @@ import { requireStaffSession } from './js/auth.js';
 import { getSupabaseClient } from './js/supabase.js';
 import { fetchMyInspections, completeInspection, uploadFile, fetchByReferenceNumber } from './js/db.js';
 import { escapeHtml, formatDateTime, showToast } from './js/utils.js';
-import { getInspectionStatusBadgeClass, getResultBadgeClass, normalizeInspectionRecord, planSyncActions } from './js/inspections.js';
-import { idbPut, idbGetAll, idbGet, INSPECTIONS_STORE } from './js/idb.js';
+import { getInspectionStatusBadgeClass, getResultBadgeClass, normalizeInspectionRecord, planSyncActions, planLocalPrune } from './js/inspections.js';
+import { idbPut, idbGetAll, idbGet, idbDelete, INSPECTIONS_STORE } from './js/idb.js';
 
 let identity = { uid: 'demo-inspector', email: 'demo@local', demo: true };
 let selectedId = null;
@@ -134,7 +134,8 @@ async function getSessionUserId() {
 async function refreshFromServer() {
   if (!navigator.onLine) return;
   if (syncing) return; // a sync pass is mid-flight; it will pick these rows up via completeInspection conflict checks
-  const { data } = await fetchMyInspections(identity.uid);
+  const { data, error } = await fetchMyInspections(identity.uid);
+  if (error) return; // an empty list on error must never wipe local records below
   const existing = new Map((await idbGetAll(INSPECTIONS_STORE)).map(row => [row.id, row]));
 
   for (const serverRow of (data || [])) {
@@ -162,6 +163,14 @@ async function refreshFromServer() {
       }
     }
     await idbPut(INSPECTIONS_STORE, record);
+  }
+
+  // Applications deleted (or inspections reassigned) on the server must not
+  // linger here forever — drop synced copies, keep unsent work as 'conflict'.
+  const { deleteIds, conflictIds } = planLocalPrune([...existing.values()], data);
+  for (const id of deleteIds) await idbDelete(INSPECTIONS_STORE, id);
+  for (const id of conflictIds) {
+    await idbPut(INSPECTIONS_STORE, { ...existing.get(id), local_status: 'conflict' });
   }
 
   await renderList();
