@@ -182,6 +182,9 @@
             <div class="card" style="margin-top:1.25rem;">
               <div class="card-header">⚖️ Final Decision</div>
               <div class="card-body">
+                <p id="decision-lock-note" class="hidden" style="font-size:.85rem;color:var(--gray-600);margin-bottom:.5rem;">
+                  🔒 Final decision recorded — it can no longer be changed.
+                </p>
                 <p id="decision-current" style="font-size:.88rem;color:var(--gray-600);margin-bottom:.75rem;"></p>
                 <div class="form-group">
                   <label for="permit-duration">Permit Duration</label>
@@ -203,6 +206,19 @@
                 </div>
                 <button class="btn btn-success btn-block" id="btn-approve">✅ Approve</button>
                 <button class="btn btn-danger btn-block" id="btn-reject" style="margin-top:.5rem;">❌ Reject</button>
+              </div>
+            </div>
+
+            <div class="card" id="permit-doc-card" style="margin-top:1.25rem;display:none;">
+              <div class="card-header">📜 Permit Document</div>
+              <div class="card-body">
+                <p style="font-size:.88rem;color:var(--gray-600);margin-bottom:.75rem;">
+                  Upload the digital copy of the issued permit or certificate. The applicant can view it on the
+                  Track Application page — for both physical and e-permit formats.
+                </p>
+                <div id="permit-doc-current" style="margin-bottom:.75rem;"></div>
+                <input type="file" id="permit-doc-input" class="form-control" accept=".pdf,.jpg,.jpeg,.png,.webp" />
+                <button class="btn btn-primary btn-block" id="btn-upload-permit-doc" style="margin-top:.75rem;">Upload / Replace</button>
               </div>
             </div>
 
@@ -245,7 +261,7 @@
 <script type="module">
 import { getSupabaseClient } from '../js/supabase.js';
 import { requireStaffSession, showStaffEmail } from '../js/auth.js';
-import { fetchApplicationById, fetchByReferenceNumber, updateApplicationStatus, addFeedback, deleteApplicationFile, deleteApplication, scheduleSeminar } from '../js/db.js';
+import { fetchApplicationById, fetchByReferenceNumber, updateApplicationStatus, addFeedback, deleteApplicationFile, deleteApplication, scheduleSeminar, uploadFile, setPermitDocument, isFinalDecision } from '../js/db.js';
 import { getApplicationTypeById, getApplicationTypeName, initServiceTypes } from '../js/data.js';
 import { getQueryParam, escapeHtml, formatDateTime, showToast } from '../js/utils.js';
 import { describeFee } from '../js/fees.js';
@@ -298,15 +314,7 @@ function renderApplication(app) {
   if (statusSelect.querySelector(`option[value="${app.status}"]`)) statusSelect.value = app.status;
   renderFinalDecision(app);
 
-  const seminarCard = document.getElementById('seminar-card');
-  if (seminarCard) {
-    const required = isSeminarRequired(app.application_type);
-    seminarCard.style.display = required ? 'block' : 'none';
-    if (required) {
-      const seminarType = app.seminar_details?.seminar_type || (app.application_type === 'health_card_non_food_handlers_green' ? 'hiv_seminar' : 'food_handlers_training');
-      document.getElementById('seminar-type').value = seminarType;
-    }
-  }
+  updateActionPanels(app);
 
   // Meta fields
   const meta = [
@@ -468,10 +476,46 @@ function renderFinalDecision(app) {
   }
 }
 
+// Decided applications are locked: no status changes, no re-decision, no
+// seminar scheduling — and the permit document card only exists when approved.
+function updateActionPanels(app) {
+  const locked = isFinalDecision(app.status);
+  document.getElementById('status-select').disabled = locked;
+  document.getElementById('btn-update').disabled = locked;
+  document.getElementById('btn-approve').classList.toggle('hidden', locked);
+  document.getElementById('btn-reject').classList.toggle('hidden', locked);
+  document.getElementById('decision-lock-note').classList.toggle('hidden', !locked);
+
+  const seminarCard = document.getElementById('seminar-card');
+  const required = isSeminarRequired(app.application_type);
+  seminarCard.style.display = required && !locked ? 'block' : 'none';
+  if (required && !locked) {
+    const seminarType = app.seminar_details?.seminar_type || (app.application_type === 'health_card_non_food_handlers_green' ? 'hiv_seminar' : 'food_handlers_training');
+    document.getElementById('seminar-type').value = seminarType;
+  }
+
+  renderPermitDoc(app);
+}
+
+function renderPermitDoc(app) {
+  const card = document.getElementById('permit-doc-card');
+  const current = document.getElementById('permit-doc-current');
+  card.style.display = app.status === 'approved' ? 'block' : 'none';
+  if (app.status !== 'approved') return;
+
+  const doc = (app.uploaded_files || []).find(f => String(f.id) === String(app.permit_document_id));
+  current.innerHTML = doc
+    ? `<div class="file-item" style="margin-bottom:0;">
+        <span class="file-icon">📜</span>
+        <span class="file-name">${escapeHtml(doc.file_name || 'Permit document')}</span>
+      </div>`
+    : '<p style="font-size:.85rem;color:var(--gray-500);margin:0;">No digital copy uploaded yet.</p>';
+}
+
 // Applies a status change (+ permit fields) and the optional applicant message.
 async function applyStatusUpdate(status, extra = {}) {
   const { error: statusError } = await updateApplicationStatus(currentApp.id, status, extra);
-  if (statusError) { showToast('Failed to update status.', 'danger'); return false; }
+  if (statusError) { showToast(statusError.message || 'Failed to update status.', 'danger'); return false; }
 
   currentApp.status = status;
   Object.assign(currentApp, extra);
@@ -479,6 +523,7 @@ async function applyStatusUpdate(status, extra = {}) {
   document.getElementById('status-select').value =
     (status === 'approved' || status === 'rejected') ? '' : status;
   renderFinalDecision(currentApp);
+  updateActionPanels(currentApp);
 
   const msg = document.getElementById('feedback-input').value.trim();
   if (msg) {
@@ -560,6 +605,46 @@ document.getElementById('btn-reject').addEventListener('click', () => {
     document.getElementById('btn-reject'), '⏳ Rejecting…', '❌ Reject',
     () => applyStatusUpdate('rejected', { permit_duration: null, permit_expires_at: null, permit_format: null })
   ));
+});
+
+// ── Permit document upload (approved applications only) ──────────────────────
+document.getElementById('btn-upload-permit-doc').addEventListener('click', () => {
+  if (!currentApp || currentApp.status !== 'approved') return;
+
+  const input = document.getElementById('permit-doc-input');
+  const file = input.files && input.files[0];
+  if (!file) {
+    showToast('Choose the permit file first.', 'warning');
+    return;
+  }
+
+  runWithButton(
+    document.getElementById('btn-upload-permit-doc'), '⏳ Uploading…', 'Upload / Replace',
+    async () => {
+      const { error, file: uploaded } = await uploadFile(currentApp.id, file, undefined, {
+        fieldName: 'permit',
+        referenceNumber: currentApp.reference_number,
+      });
+      if (error || !uploaded?.id) {
+        showToast(error?.message || 'Failed to upload the permit document.', 'danger');
+        return;
+      }
+
+      const { error: attachError } = await setPermitDocument(currentApp.id, uploaded.id);
+      if (attachError) {
+        showToast(attachError.message || 'Could not attach the permit document.', 'danger');
+        return;
+      }
+
+      showToast('Permit document uploaded. The applicant can now view it on the Track Application page.', 'success');
+      input.value = '';
+      const { data, error: refreshError } = await fetchApplicationById(currentApp.id);
+      if (!refreshError && data) {
+        currentApp = data;
+        renderApplication(currentApp);
+      }
+    }
+  );
 });
 
 // ── Schedule seminar ───────────────────────────────────────────────────────

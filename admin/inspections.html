@@ -141,7 +141,7 @@
 
 <script type="module">
 import { requireStaffSession, showStaffEmail } from '../js/auth.js';
-import { scheduleInspection, fetchInspections, updateInspection, fetchStaffMembers, fetchApplications } from '../js/db.js';
+import { scheduleInspection, fetchInspections, updateInspection, fetchStaffMembers, fetchApplications, isFinalDecision } from '../js/db.js';
 import { escapeHtml, formatDateTime, showToast } from '../js/utils.js';
 import { getInspectionStatusBadgeClass, getResultBadgeClass } from '../js/inspections.js';
 
@@ -338,7 +338,7 @@ refInput.addEventListener('input', () => {
       optionsBox.style.display = 'block';
       return;
     }
-    searchResults = data || [];
+    searchResults = (data || []).filter(app => !isFinalDecision(app.status));
     highlightIndex = searchResults.length > 0 ? 0 : -1;
     renderOptions();
   }, 300);

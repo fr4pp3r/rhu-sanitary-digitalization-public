@@ -170,7 +170,7 @@
 <script type="module">
 import { getSupabaseClient } from '../js/supabase.js';
 import { requireStaffSession, showStaffEmail } from '../js/auth.js';
-import { createSeminar, fetchSeminars, fetchSeminarAttendees, addSeminarAttendee, updateSeminarAttendeeStatus, fetchApplications } from '../js/db.js';
+import { createSeminar, fetchSeminars, fetchSeminarAttendees, addSeminarAttendee, updateSeminarAttendeeStatus, fetchApplications, isFinalDecision } from '../js/db.js';
 import { escapeHtml, formatDateTime, showToast } from '../js/utils.js';
 import { canApplicationAttendSeminar, getAttendanceBadgeClass, summarizeAttendance } from '../js/seminars.js';
 
@@ -247,6 +247,7 @@ async function loadApplicationPicker() {
   const attendeeIds = new Set((attendees || []).map(item => item.application_id).filter(Boolean));
   const candidates = (apps || []).filter(app => {
     if (attendeeIds.has(app.id)) return false;
+    if (isFinalDecision(app.status)) return false;
     return canApplicationAttendSeminar(app.application_type, selectedSeminar.seminar_type);
   });
 

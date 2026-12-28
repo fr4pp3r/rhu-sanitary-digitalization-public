@@ -45,6 +45,19 @@ function projectApplicationStatus(input, signedUrlsById = new Map()) {
     findings: row.findings,
   }));
   const inspectionDetails = inspections[0] || null;
+  const permitRow = input.permitDocument && input.permitDocument.application_id === applicationId
+    ? input.permitDocument
+    : null;
+  const permitDocument = permitRow
+    ? {
+        id: permitRow.id,
+        file_name: permitRow.file_name,
+        file_type: permitRow.file_type,
+        file_size: permitRow.file_size ?? null,
+        file_url: signedUrlsById.get(permitRow.id) || null,
+        created_at: permitRow.created_at,
+      }
+    : null;
 
   return {
     id: application.id,
@@ -66,6 +79,7 @@ function projectApplicationStatus(input, signedUrlsById = new Map()) {
     inspections,
     inspection_details: inspectionDetails,
     inspection: inspectionDetails,
+    permit_document: permitDocument,
   };
 }
 

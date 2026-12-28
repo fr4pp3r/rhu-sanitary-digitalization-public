@@ -448,6 +448,26 @@ function renderResult(app) {
       </div>`;
   }
 
+  // Digital copy of the issued permit — shown for approved applications
+  // regardless of permit format (physical pickup or e-permit).
+  let permitCardHtml = '';
+  const permitDoc = app.permit_document;
+  if (app.status === 'approved' && permitDoc?.file_url) {
+    permitCardHtml = `
+      <div class="card" style="margin-bottom:1rem;border:1px solid var(--gray-200);">
+        <div class="card-body">
+          <div style="display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap;align-items:center;">
+            <div>
+              <div style="font-size:.82rem;color:var(--gray-500);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.2rem;">Permit / Certificate</div>
+              <div style="font-size:1.05rem;font-weight:700;color:var(--primary);">${escapeHtml(permitDoc.file_name || 'Issued permit')}</div>
+            </div>
+            <a href="${escapeHtml(permitDoc.file_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="flex-shrink:0;">View Permit</a>
+          </div>
+          ${app.permit_format === 'physical' ? '<p style="margin:.6rem 0 0;color:var(--gray-600);font-size:.88rem;">Your physical permit is also ready for pickup at the office.</p>' : ''}
+        </div>
+      </div>`;
+  }
+
   resultDiv.innerHTML = `
     <hr style="margin:1.25rem 0;border-color:var(--gray-200);" />
     <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.75rem;margin-bottom:1rem;">
@@ -460,6 +480,7 @@ function renderResult(app) {
 
     ${serviceProcessHtml}
   ${receiptUploadHtml}
+  ${permitCardHtml}
 
     <div class="table-wrap" style="margin-bottom:1rem;">
       <table>

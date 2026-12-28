@@ -58,6 +58,20 @@ function normalizeReferenceNumber(value) {
   return String(value || '').trim().toUpperCase();
 }
 
+// Approved/rejected are final decisions: they can never be changed again.
+function isFinalDecision(status) {
+  return status === 'approved' || status === 'rejected';
+}
+
+async function getApplicationStatus(id) {
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data } = await sb.from('applications').select('status').eq('id', id).single();
+    return data?.status || null;
+  }
+  return _loadStore().find(row => row.id === id)?.status || null;
+}
+
 function loadApplicantContacts() {
   try {
     const value = globalThis.localStorage?.getItem(CONTACT_STORE_KEY);
@@ -786,7 +800,7 @@ async function fetchApplicationById(id) {
   if (sb) {
     const { data, error } = await sb
       .from('applications')
-      .select('id, reference_number, applicant_name, contact_info, application_type, fee_amount, fee_category, status, permit_duration, permit_expires_at, permit_format, created_at, updated_at, application_details(*), uploaded_files(*), feedback(*), seminars(*), inspections(*)')
+      .select('id, reference_number, applicant_name, contact_info, application_type, fee_amount, fee_category, status, permit_duration, permit_expires_at, permit_format, permit_document_id, created_at, updated_at, application_details(*), uploaded_files(*), feedback(*), seminars(*), inspections(*)')
       .eq('id', id)
       .single();
     return { data: normalizeApplicationRecord(data), error };
@@ -1629,6 +1643,14 @@ function approvalEventLines(extra) {
 }
 
 async function updateApplicationStatus(id, status, extra = {}) {
+  const currentStatus = await getApplicationStatus(id);
+  if (currentStatus && isFinalDecision(currentStatus)) {
+    return {
+      data: null,
+      error: { message: `A final decision (${currentStatus.replace(/_/g, ' ')}) has been recorded and can no longer be changed.` },
+    };
+  }
+
   const lines = status === 'approved' && extra.permit_duration
     ? approvalEventLines(extra)
     : [`Your application status is now: ${String(status).replace(/_/g, ' ')}.`];
@@ -1663,6 +1685,57 @@ async function updateApplicationStatus(id, status, extra = {}) {
   _saveStore(rows);
   notifyApplicant(statusEvent, { applicationId: id });
   return { data: rows[idx], error: null };
+}
+
+/**
+ * Attach the digital copy of the issued permit/certificate (admin use).
+ * Never touches status, so it stays available after the final-decision lock.
+ * @param {string} applicationId
+ * @param {string} fileId - uploaded_files.id of the uploaded permit copy
+ */
+async function setPermitDocument(applicationId, fileId) {
+  if (!applicationId || !fileId) {
+    return { data: null, error: { message: 'Application and file are required.' } };
+  }
+
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb
+      .from('applications')
+      .update({ permit_document_id: fileId })
+      .eq('id', applicationId)
+      .select('id, permit_document_id')
+      .single();
+    if (error) return { data: null, error };
+
+    const appRec = await fetchApplicationById(applicationId);
+    await logAdminAction('Attached permit document', {
+      reference_number: appRec?.data?.reference_number || null,
+      file_id: fileId,
+    });
+    notifyApplicant({
+      type: 'permit',
+      title: 'Permit available',
+      lines: ['The digital copy of your permit/certificate is now available on the Track Application page.'],
+    }, { referenceNumber: appRec?.data?.reference_number || '', applicationId });
+    return { data, error: null };
+  }
+
+  const rows = _loadStore();
+  const app = rows.find(r => r.id === applicationId);
+  if (!app) return { data: null, error: { message: 'Not found.' } };
+  const file = (app.files || []).find(f => f.id === fileId) || null;
+  app.permit_document = file;
+  _saveStore(rows);
+
+  await logAdminAction('Attached permit document', { applicationId, file_id: fileId });
+  notifyApplicant({
+    type: 'permit',
+    title: 'Permit available',
+    lines: ['The digital copy of your permit/certificate is now available on the Track Application page.'],
+  }, { applicationId });
+  return { data: { id: applicationId, permit_document_id: fileId }, error: null };
 }
 
 /**
@@ -1908,7 +1981,7 @@ async function uploadFile(applicationId, file, onProgress, options = {}) {
       }
       if (completeResult.error) return { url: null, error: completeResult.error };
 
-      return { url: null, error: null };
+      return { url: null, error: null, file: completeResult.data || null };
     } catch (err) {
       return { url: null, error: err || { message: 'Upload failed.' } };
     }
@@ -1930,17 +2003,19 @@ async function uploadFile(applicationId, file, onProgress, options = {}) {
         reader.onload = () => {
           const rows = _loadStore();
           const app = rows.find(r => r.id === applicationId);
+          const fileRecord = {
+            id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+            file_name: storedFileName,
+            file_url: reader.result,
+            file_type: processedFile.type,
+            category: 'receipt',
+          };
           if (app) {
             app.files = app.files || [];
-            app.files.push({
-              file_name: storedFileName,
-              file_url: reader.result,
-              file_type: processedFile.type,
-              category: 'receipt',
-            });
+            app.files.push(fileRecord);
             _saveStore(rows);
           }
-          resolve({ url: reader.result, error: null });
+          resolve({ url: reader.result, error: null, file: fileRecord });
         };
         reader.onerror = () => resolve({ url: null, error: { message: 'FileReader error' } });
         reader.readAsDataURL(processedFile);
@@ -2107,6 +2182,8 @@ export { fetchLogs, logAdminAction, logPublicAction,
   createStaffAccount,
   updateApplicationStatus,
   addFeedback,
+  setPermitDocument,
+  isFinalDecision,
   deleteApplicationFile,
   deleteApplication,
   uploadFile,

@@ -53,6 +53,29 @@ begin
     check (status in ('pending','for_payment','seminar_scheduled','approved','rejected','needs_revision','inspection_scheduled','inspection_completed'));
 end $$;
 
+-- ── Final decision lock ──────────────────────────────────────
+-- Once a final decision (approved/rejected) is recorded the status is
+-- permanent: every code path (seminar/inspection writes, direct SQL) is
+-- blocked here at the database level. Updates that never mention the status
+-- column (e.g. attaching the permit document) do not fire this trigger.
+create or replace function public.enforce_final_status()
+returns trigger
+language plpgsql
+as $$
+begin
+  if old.status in ('approved','rejected')
+     and new.status is distinct from old.status then
+    raise exception 'Application % has a final decision (%); the status can no longer be changed.',
+      old.reference_number, old.status;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists applications_final_status_lock on public.applications;
+create trigger applications_final_status_lock
+  before update of status on public.applications
+  for each row execute function public.enforce_final_status();
+
 -- ── Table: pending_applications ──────────────────────────────
 -- Staging for applications awaiting email OTP verification.
 -- Rows are promoted into applications by the verify-email endpoint and
@@ -123,6 +146,12 @@ alter table public.uploaded_files add column if not exists inspection_id uuid
 
 create index if not exists idx_uploaded_files_application_id
   on public.uploaded_files (application_id);
+
+-- Digital copy of the issued permit/certificate, attached after approval.
+-- Points at uploaded_files so the signed-upload pipeline and signed-URL
+-- viewing work unchanged; deleting the file clears the reference.
+alter table public.applications add column if not exists permit_document_id uuid
+  references public.uploaded_files(id) on delete set null;
 
 -- ── Table: upload_sessions ─────────────────────────────────
 -- Short-lived, server-owned upload bindings. Browser roles have no direct access.
