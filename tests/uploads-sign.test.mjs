@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const signHandler = require('../api/uploads/sign.js');
+const { classifyUploadEvent } = require('../api/uploads/complete.js');
 
 const APPLICATION_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -34,4 +35,28 @@ test('sign handler validates inspectionId without crashing', async () => {
   );
   assert.equal(res2.statusCode, 500); // unconfigured storage in this environment
   assert.ok(res2.body.error);
+});
+
+test('applicant receipt upload classifies as payment receipt notification', () => {
+  assert.deepEqual(
+    classifyUploadEvent({ isStaff: false, inspectionId: null, fileName: 'SP-20261228-AAA111-receipt-1767890123456.pdf' }),
+    { action: 'Uploaded payment receipt', actor_type: 'applicant' });
+});
+
+test('applicant requirement upload classifies as additional document', () => {
+  assert.deepEqual(
+    classifyUploadEvent({ isStaff: false, inspectionId: null, fileName: 'SP-20261228-AAA111-valid-id-1767890123456.jpg' }),
+    { action: 'Uploaded additional document', actor_type: 'applicant' });
+});
+
+test('inspector photo upload classifies as inspection photo', () => {
+  assert.deepEqual(
+    classifyUploadEvent({ isStaff: true, inspectionId: 'insp-1', fileName: 'SP-20261228-AAA111-site-photo-1767890123456.jpg' }),
+    { action: 'Uploaded inspection photo', actor_type: 'inspector' });
+});
+
+test('staff permit upload is never a notification action', () => {
+  const cls = classifyUploadEvent({ isStaff: true, inspectionId: null, fileName: 'SP-20261228-AAA111-permit-1767890123456.pdf' });
+  assert.equal(cls.action, 'Uploaded permit document');
+  assert.equal(cls.actor_type, 'admin');
 });

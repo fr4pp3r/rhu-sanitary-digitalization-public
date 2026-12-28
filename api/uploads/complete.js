@@ -5,6 +5,26 @@ const { normalizeUploadMetadata, validateUploadCompletion } = require('../_lib/u
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/**
+ * Classify a completed upload into a logs-table event. Stored file names are
+ * built as "{reference|id}-{fieldTag}-{timestamp}.{ext}", so the field tag is
+ * the second-to-last dash segment. Staff uploads with an inspection are the
+ * inspector's photos; other staff uploads are permit attachments (notified
+ * to nobody — admins made them themselves).
+ * @returns {{ action: string, actor_type: string }}
+ */
+function classifyUploadEvent({ isStaff, inspectionId, fileName }) {
+  const segments = String(fileName || '').replace(/\.[^.]+$/, '').split('-');
+  const fieldTag = segments.length >= 3 ? segments[segments.length - 2] : '';
+  return {
+    action: inspectionId ? 'Uploaded inspection photo'
+      : isStaff ? 'Uploaded permit document'
+      : fieldTag === 'receipt' ? 'Uploaded payment receipt'
+      : 'Uploaded additional document',
+    actor_type: isStaff ? (inspectionId ? 'inspector' : 'admin') : 'applicant',
+  };
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     methodNotAllowed(res, ['POST']);
@@ -39,7 +59,7 @@ module.exports = async function handler(req, res) {
     const sb = getServerClient();
     const { data: appRow, error: appError } = await sb
       .from('applications')
-      .select('id, contact_info, email')
+      .select('id, contact_info, email, reference_number')
       .eq('id', applicationId)
       .maybeSingle();
 
@@ -140,8 +160,25 @@ module.exports = async function handler(req, res) {
       return;
     }
 
+    // Best-effort audit/notification event: a failed log insert never fails the upload.
+    const cls = classifyUploadEvent({
+      isStaff: access.access === 'staff',
+      inspectionId: session.inspection_id || null,
+      fileName: session.file_name,
+    });
+    const { error: logError } = await sb.from('logs').insert({
+      actor_type: cls.actor_type,
+      actor_identifier: access.staffUser?.email || appRow.contact_info || 'unknown',
+      reference_number: appRow.reference_number || null,
+      action: cls.action,
+      details: { application_id: session.application_id, file_name: session.file_name },
+    });
+    if (logError) console.warn('Could not log upload event:', logError.message);
+
     sendJson(res, 200, { data: file });
   } catch (error) {
     sendJson(res, 500, { error: { message: 'Unable to complete upload.' } });
   }
 };
+
+module.exports.classifyUploadEvent = classifyUploadEvent;

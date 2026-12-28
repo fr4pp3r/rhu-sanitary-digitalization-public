@@ -632,11 +632,9 @@ async function submitApplication(payload) {
     const contactInfo = payload.contact_info || payload.email_address || '';
     if (referenceNumber && contactInfo) saveApplicantContact(referenceNumber, contactInfo);
 
-    await logPublicAction('Submitted application', payload.applicant_name, referenceNumber, {
-      application_type: payload.application_type,
-    }).catch(err => {
-      console.warn('Failed to log public action:', err);
-    });
+    // The "Submitted application" audit event is written server-side by
+    // /api/applications/verify-email when the staging row is promoted, so
+    // only real (email-verified) applications notify admins.
 
     return { 
       data: {

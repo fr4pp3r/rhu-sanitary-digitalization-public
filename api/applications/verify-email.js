@@ -130,6 +130,17 @@ module.exports = async function handler(req, res) {
     // Remove the staging row: verification is complete
     await sb.from('pending_applications').delete().eq('id', pending.id);
 
+    // The application now exists — this is the moment admins get notified.
+    // Best-effort: a failed log insert never fails verification.
+    const { error: logError } = await sb.from('logs').insert({
+      actor_type: 'applicant',
+      actor_identifier: created.applicant_name,
+      reference_number: created.reference_number,
+      action: 'Submitted application',
+      details: { application_id: created.id, application_type: created.application_type },
+    });
+    if (logError) console.warn('Could not log application submission:', logError.message);
+
     sendJson(res, 200, {
       data: { verified: true, message: 'Email verified successfully.', application: created },
     });
