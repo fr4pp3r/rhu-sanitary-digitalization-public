@@ -51,6 +51,16 @@ test('computeUnread counts only events newer than the tab timestamp', () => {
   assert.deepEqual(items.map(i => i.id), ['a', 'b']);
 });
 
+test('completed inspection falls back to details.reference_number when the column is empty', () => {
+  const row = log({ reference_number: null, action: 'Completed inspection', details: { reference_number: 'SP-20261228-AAA111', result: 'pass' } });
+  assert.match(describeLogEvent(row).text, /for SP-20261228-AAA111 — PASSED/);
+});
+
+test('completed inspection without any reference renders a clean label', () => {
+  const row = log({ reference_number: null, action: 'Completed inspection', details: { result: 'fail' } });
+  assert.equal(describeLogEvent(row).text, 'Inspection completed — FAILED');
+});
+
 test('badge counts cap at 9+', () => {
   assert.equal(formatBadgeCount(3), '3');
   assert.equal(formatBadgeCount(9), '9');

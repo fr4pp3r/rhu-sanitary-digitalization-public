@@ -25,6 +25,28 @@ function classifyUploadEvent({ isStaff, inspectionId, fileName }) {
   };
 }
 
+/**
+ * Build the logs-table row for a completed upload from the pieces the handler
+ * already holds. The caller MUST pass a session row that includes
+ * `inspection_id` (it selects that column); a session without it would
+ * misclassify inspector photos as permit documents.
+ * @returns {{ actor_type: string, actor_identifier: string, reference_number: string|null, action: string, details: object }}
+ */
+function buildUploadLogRow(access, session, appRow) {
+  const cls = classifyUploadEvent({
+    isStaff: access.access === 'staff',
+    inspectionId: session.inspection_id || null,
+    fileName: session.file_name,
+  });
+  return {
+    actor_type: cls.actor_type,
+    actor_identifier: access.staffUser?.email || appRow.contact_info || 'unknown',
+    reference_number: appRow.reference_number || null,
+    action: cls.action,
+    details: { application_id: session.application_id, file_name: session.file_name },
+  };
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     methodNotAllowed(res, ['POST']);
@@ -80,7 +102,7 @@ module.exports = async function handler(req, res) {
 
     const { data: session, error: sessionError } = await sb
       .from('upload_sessions')
-      .select('id, application_id, storage_path, file_name, file_type, file_size, status')
+      .select('id, application_id, storage_path, file_name, file_type, file_size, status, inspection_id')
       .eq('id', sessionId)
       .maybeSingle();
 
@@ -161,18 +183,7 @@ module.exports = async function handler(req, res) {
     }
 
     // Best-effort audit/notification event: a failed log insert never fails the upload.
-    const cls = classifyUploadEvent({
-      isStaff: access.access === 'staff',
-      inspectionId: session.inspection_id || null,
-      fileName: session.file_name,
-    });
-    const { error: logError } = await sb.from('logs').insert({
-      actor_type: cls.actor_type,
-      actor_identifier: access.staffUser?.email || appRow.contact_info || 'unknown',
-      reference_number: appRow.reference_number || null,
-      action: cls.action,
-      details: { application_id: session.application_id, file_name: session.file_name },
-    });
+    const { error: logError } = await sb.from('logs').insert(buildUploadLogRow(access, session, appRow));
     if (logError) console.warn('Could not log upload event:', logError.message);
 
     sendJson(res, 200, { data: file });
@@ -182,3 +193,4 @@ module.exports = async function handler(req, res) {
 };
 
 module.exports.classifyUploadEvent = classifyUploadEvent;
+module.exports.buildUploadLogRow = buildUploadLogRow;

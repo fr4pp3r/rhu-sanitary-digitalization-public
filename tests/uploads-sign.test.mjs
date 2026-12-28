@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const signHandler = require('../api/uploads/sign.js');
-const { classifyUploadEvent } = require('../api/uploads/complete.js');
+const { classifyUploadEvent, buildUploadLogRow } = require('../api/uploads/complete.js');
 
 const APPLICATION_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -59,4 +59,28 @@ test('staff permit upload is never a notification action', () => {
   const cls = classifyUploadEvent({ isStaff: true, inspectionId: null, fileName: 'SP-20261228-AAA111-permit-1767890123456.pdf' });
   assert.equal(cls.action, 'Uploaded permit document');
   assert.equal(cls.actor_type, 'admin');
+});
+
+test('upload log row carries the inspection photo event from the session row', () => {
+  const row = buildUploadLogRow(
+    { access: 'staff', staffUser: { email: 'inspector@rhu.gov' } },
+    { application_id: 'app-1', inspection_id: 'insp-1', file_name: 'SP-20261228-AAA111-site-photo-1767890123456.jpg' },
+    { reference_number: 'SP-20261228-AAA111', contact_info: '0917' },
+  );
+  assert.equal(row.action, 'Uploaded inspection photo');
+  assert.equal(row.actor_type, 'inspector');
+  assert.equal(row.actor_identifier, 'inspector@rhu.gov');
+  assert.equal(row.reference_number, 'SP-20261228-AAA111');
+  assert.deepEqual(row.details, { application_id: 'app-1', file_name: 'SP-20261228-AAA111-site-photo-1767890123456.jpg' });
+});
+
+test('applicant receipt log row uses the application contact as actor', () => {
+  const row = buildUploadLogRow(
+    { access: 'applicant', staffUser: null },
+    { application_id: 'app-1', inspection_id: null, file_name: 'SP-20261228-AAA111-receipt-1767890123456.pdf' },
+    { reference_number: 'SP-20261228-AAA111', contact_info: '09171234567' },
+  );
+  assert.equal(row.action, 'Uploaded payment receipt');
+  assert.equal(row.actor_type, 'applicant');
+  assert.equal(row.actor_identifier, '09171234567');
 });

@@ -41,7 +41,8 @@ export function describeLogEvent(row) {
   if (!def) return null;
   const details = row.details;
   if (!details || typeof details !== 'object') return null; // malformed/legacy row: skip, never throw
-  const ref = row.reference_number || '';
+  // logAdminAction stores the reference inside details; other writers set the column.
+  const ref = row.reference_number || details.reference_number || '';
   const actor = row.actor_identifier || 'Someone';
 
   let text;
@@ -59,7 +60,7 @@ export function describeLogEvent(row) {
       text = `Inspection photo uploaded for ${ref}`;
       break;
     case 'Completed inspection':
-      text = `Inspection completed for ${ref} — ${details.result === 'fail' ? 'FAILED' : 'PASSED'}`;
+      text = `Inspection completed${ref ? ` for ${ref}` : ''} — ${details.result === 'fail' ? 'FAILED' : 'PASSED'}`;
       break;
     case 'Submitted report or complaint':
       text = `${actor} submitted a ${details.complaint_type === 'complaint' ? 'complaint' : 'report'}${ref ? ` · ${ref}` : ''}`;

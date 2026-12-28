@@ -5,6 +5,9 @@
 /* ── Reset & Base ── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* Author display rules (e.g. .notif-count) must not defeat the hidden attribute. */
+[hidden] { display: none !important; }
+
 :root {
   --primary:      #1a6b3c;
   --primary-dark: #134f2d;

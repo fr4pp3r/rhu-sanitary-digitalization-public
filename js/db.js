@@ -1531,6 +1531,7 @@ async function completeInspection(inspection, payload = {}) {
   await logAdminAction('Completed inspection', {
     applicationId: inspection.application_id,
     inspectionId: inspection.id,
+    reference_number: appRow?.reference_number || null,
     result,
   });
   notifyApplicant(resultEvent, { applicationId: inspection.application_id });
