@@ -798,7 +798,7 @@ async function fetchApplicationById(id) {
   if (sb) {
     const { data, error } = await sb
       .from('applications')
-      .select('id, reference_number, applicant_name, contact_info, application_type, fee_amount, fee_category, status, permit_duration, permit_expires_at, permit_format, permit_document_id, created_at, updated_at, application_details(*), uploaded_files(*), feedback(*), seminars(*), inspections(*)')
+      .select('id, reference_number, applicant_name, contact_info, application_type, fee_amount, fee_category, status, permit_duration, permit_expires_at, permit_format, permit_document_id, created_at, updated_at, application_details(*), uploaded_files!uploaded_files_application_id_fkey(*), feedback(*), seminars(*), inspections(*)')
       .eq('id', id)
       .single();
     return { data: normalizeApplicationRecord(data), error };

@@ -19,7 +19,7 @@ module.exports = async function handler(req, res) {
     const sb = getServerClient();
     const { data, error } = await sb
       .from('applications')
-      .select('id, reference_number, applicant_name, contact_info, email, application_type, fee_amount, fee_category, status, permit_document_id, created_at, updated_at, application_details(id, application_id, field_name, field_value), uploaded_files(id, application_id, file_name, file_type, file_size, file_url, storage_path, created_at), feedback(id, application_id, message, created_at), seminars(id, application_id, seminar_type, scheduled_at, location, notes), inspections(id, application_id, scheduled_at, location, notes, status, result, findings)')
+      .select('id, reference_number, applicant_name, contact_info, email, application_type, fee_amount, fee_category, status, permit_document_id, created_at, updated_at, application_details(id, application_id, field_name, field_value), uploaded_files!uploaded_files_application_id_fkey(id, application_id, file_name, file_type, file_size, file_url, storage_path, created_at), feedback(id, application_id, message, created_at), seminars(id, application_id, seminar_type, scheduled_at, location, notes), inspections(id, application_id, scheduled_at, location, notes, status, result, findings)')
       .eq('reference_number', reference)
       .maybeSingle();
 
